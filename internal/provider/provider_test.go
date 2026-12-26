@@ -5,6 +5,7 @@ package provider
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -17,6 +18,16 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
 )
+
+func TestMain(m *testing.M) {
+	// Terraform subprocesses and in-process providers must use only fixture credentials.
+	for _, key := range []string{"OUTLINE_API_KEY", "OUTLINE_BASE_URL", "OUTLINE_TEAM_ID"} {
+		if err := os.Unsetenv(key); err != nil {
+			panic(err)
+		}
+	}
+	m.Run()
+}
 
 func TestProviderMetadata(t *testing.T) {
 	t.Parallel()
@@ -38,10 +49,10 @@ func TestProviderSchema(t *testing.T) {
 	if diags := response.Schema.ValidateImplementation(t.Context()); diags.HasError() {
 		t.Fatal(diags)
 	}
-	if len(response.Schema.Attributes) != 4 || len(response.Schema.Blocks) != 0 {
-		t.Fatal("expected four provider attributes and no blocks")
+	if len(response.Schema.Attributes) != 5 || len(response.Schema.Blocks) != 0 {
+		t.Fatal("expected five provider attributes and no blocks")
 	}
-	for _, name := range []string{"base_url", "api_key"} {
+	for _, name := range []string{"base_url", "api_key", "expected_team_id"} {
 		attribute, ok := response.Schema.Attributes[name].(providerschema.StringAttribute)
 		if !ok || !attribute.Optional || attribute.Required || attribute.Sensitive != (name == "api_key") || attribute.MarkdownDescription == "" {
 			t.Fatalf("unexpected %s schema: %v", name, attribute)
@@ -110,6 +121,18 @@ func TestProviderConfigure(t *testing.T) {
 		"unknown key does not use environment": {
 			values: map[string]any{"api_key": tftypes.UnknownValue}, envKey: "environment-key",
 			wantError: "Unknown Outline API Key",
+		},
+		"known team is local only": {
+			values: map[string]any{"expected_team_id": groupTestID}, envKey: "environment-key", envURL: server.URL,
+			wantURL: server.URL, wantKey: "environment-key", wantTimeout: 30 * time.Second,
+		},
+		"unknown team": {
+			values: map[string]any{"expected_team_id": tftypes.UnknownValue}, envKey: "environment-key",
+			wantError: "Unknown Outline Team ID",
+		},
+		"invalid team": {
+			values: map[string]any{"expected_team_id": "fake-secret"}, envKey: "environment-key",
+			wantError: "Invalid Outline Team ID",
 		},
 		"unknown timeout": {
 			values: map[string]any{"timeout_seconds": tftypes.UnknownValue}, envKey: "environment-key",
@@ -223,7 +246,7 @@ func testProviderConfig(t *testing.T, p provider.Provider, values map[string]any
 
 func testProviderConfigValue(values map[string]any) tftypes.Value {
 	attributeTypes := map[string]tftypes.Type{
-		"base_url": tftypes.String, "api_key": tftypes.String, "timeout_seconds": tftypes.Number, "rate_limit_wait_seconds": tftypes.Number,
+		"base_url": tftypes.String, "api_key": tftypes.String, "expected_team_id": tftypes.String, "timeout_seconds": tftypes.Number, "rate_limit_wait_seconds": tftypes.Number,
 	}
 	attributes := make(map[string]tftypes.Value, len(attributeTypes))
 	for name, attributeType := range attributeTypes {

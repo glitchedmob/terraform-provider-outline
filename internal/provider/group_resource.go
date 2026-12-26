@@ -33,11 +33,11 @@ func (r *groupResource) Metadata(_ context.Context, req resource.MetadataRequest
 
 func (r *groupResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "Manages a manually maintained Outline group. Externally linked or synchronized groups are not supported. Requires an admin-owned API key. Tested with Outline 1.10.1.",
+		MarkdownDescription: "Manages a manually maintained Outline group. Externally linked or synchronized groups are not supported. Requires an admin-owned API key. Tested with Outline 1.14.1.",
 		Attributes: map[string]schema.Attribute{
 			"id":               schema.StringAttribute{Computed: true, MarkdownDescription: "Stable Outline group UUID. Import using this ID.", PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
-			"name":             schema.StringAttribute{Required: true, MarkdownDescription: "Group name, 1 to 255 UTF-16 code units, with at least one non-whitespace character. Outline 1.10.1 rejects duplicate manual group names.", Validators: groupNameValidators()},
-			"description":      schema.StringAttribute{Optional: true, Computed: true, Default: stringdefault.StaticString(""), MarkdownDescription: "Group description, at most 2000 UTF-16 code units. Defaults to an empty string. Outline 1.10.1 requires an update after creation to set a nonempty description.", Validators: []validator.String{outlineStringLength{min: 0, max: 2000}}},
+			"name":             schema.StringAttribute{Required: true, MarkdownDescription: "Group name, 1 to 255 UTF-16 code units, with at least one non-whitespace character. Outline 1.14.1 rejects duplicate manual group names.", Validators: groupNameValidators()},
+			"description":      schema.StringAttribute{Optional: true, Computed: true, Default: stringdefault.StaticString(""), MarkdownDescription: "Group description, at most 2000 UTF-16 code units. Defaults to an empty string.", Validators: []validator.String{outlineStringLength{min: 0, max: 2000}}},
 			"disable_mentions": schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(false), MarkdownDescription: "Disable mentions of this group. Defaults to `false`."},
 		},
 	}
@@ -62,7 +62,11 @@ func (r *groupResource) Create(ctx context.Context, req resource.CreateRequest, 
 		return
 	}
 	mentions := plan.DisableMentions.ValueBool()
-	response, err := r.api.GroupsCreateWithResponse(ctx, client.GroupsCreateJSONRequestBody{Name: plan.Name.ValueString(), DisableMentions: &mentions})
+	body := client.GroupsCreateJSONRequestBody{Name: plan.Name.ValueString(), DisableMentions: &mentions}
+	if description := plan.Description.ValueString(); description != "" {
+		body.Description = &description
+	}
+	response, err := r.api.GroupsCreateWithResponse(ctx, body)
 	if response == nil {
 		resp.Diagnostics.AddError("Unable to create group", r.api.checkResponse("groups.create", nil, nil, err).Error())
 		return
@@ -99,7 +103,7 @@ func (r *groupResource) Create(ctx context.Context, req resource.CreateRequest, 
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	if plan.Description.ValueString() != "" {
+	if plan.Description.ValueString() != "" && initial.Description != plan.Description {
 		group, err = r.api.updateGroup(ctx, *group.Id, plan)
 		if err != nil {
 			resp.Diagnostics.AddError("Group created but description update failed", err.Error()+". The group ID has been retained in state. Terraform taints failed creates. Fix the API error, then use terraform untaint on this resource before applying again to update the existing group instead of replacing it.")

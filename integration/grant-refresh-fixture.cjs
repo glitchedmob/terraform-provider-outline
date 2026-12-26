@@ -14,10 +14,10 @@ const actions = ["seed", "duplicate-user", "duplicate-group", "remove-duplicate-
 
 async function fixture() {
   const [action, collectionId, groupId, targetId] = process.argv.slice(2);
-  if (version !== "1.10.1" || !actions.includes(action) ||
+  if (version !== "1.14.1" || !actions.includes(action) ||
       [collectionId, groupId, ...(targetId ? [targetId] : [])].some((id) => !uuid.test(id) || id === "00000000-0000-0000-0000-000000000000") ||
       ((action.includes("duplicate")) !== !!targetId)) {
-    throw new Error("Grant refresh fixture requires Outline 1.10.1, a known action, and canonical nonzero UUIDs");
+    throw new Error("Grant refresh fixture requires Outline 1.14.1, a known action, and canonical nonzero UUIDs");
   }
   await sequelize.authenticate();
   if ((await Team.count({ paranoid: false })) !== 1) {

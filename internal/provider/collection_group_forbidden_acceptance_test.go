@@ -127,11 +127,9 @@ func testAccCollectionGroupForbidden(t *testing.T, api *acceptanceAPI) {
 			t.Fatalf("existing local collection must return %s HTTP 403 authorization_error: err=%v status=%d body=%s", operation, requestErr, status, body)
 		}
 	}
-	info, err := foreign.CollectionsInfoWithResponse(ctx, client.CollectionsInfoJSONRequestBody{Id: collectionID})
-	if info == nil {
-		t.Fatalf("foreign collections.info returned no response: %v", err)
+	if err := foreign.acceptanceCollectionAbsent(collection); err != nil {
+		t.Fatalf("expected team-scoped collections.info 404: %v", err)
 	}
-	forbidden("collections.info", info.StatusCode(), info.JSON403, info.Body, err)
 	limit, offset := 100, 0
 	listed, err := foreign.CollectionsGroupMembershipsWithResponse(ctx, client.CollectionsGroupMembershipsJSONRequestBody{
 		Id: collectionID, Limit: &limit, Offset: &offset,
@@ -140,19 +138,12 @@ func testAccCollectionGroupForbidden(t *testing.T, api *acceptanceAPI) {
 		t.Fatalf("foreign collections.group_memberships returned no response: %v", err)
 	}
 	forbidden("collections.group_memberships", listed.StatusCode(), listed.JSON403, listed.Body, err)
-	// Check the core error classification too. Neither the parent observation
-	// nor a denied grant page is proof that this known existing pair is absent.
-	coreRejected := func(operation string, err error) {
-		t.Helper()
-		if err == nil || errors.Is(err, errNotFound) || !strings.Contains(err.Error(), operation+": HTTP 403") ||
-			!strings.Contains(err.Error(), "authorization_error") {
-			t.Fatalf("real %s 403 became absence or lost its authorization error: %v", operation, err)
-		}
-	}
-	_, err = foreign.observeCollectionGroup(ctx, collectionID, groupID)
-	coreRejected("collections.info", err)
+	// Unlike collections.info, the grant list authorizes a missing model.
 	_, err = foreign.readCollectionGroupPages(ctx, collectionID, groupID)
-	coreRejected("collections.group_memberships", err)
+	if err == nil || errors.Is(err, errNotFound) || !strings.Contains(err.Error(), "collections.group_memberships: HTTP 403") ||
+		!strings.Contains(err.Error(), "authorization_error") {
+		t.Fatalf("denied grant list became absence or lost its authorization error: %v", err)
+	}
 	remoteRetained()
 
 	const providerAddress = "registry.terraform.io/glitchedmob/outline"
@@ -161,6 +152,7 @@ func testAccCollectionGroupForbidden(t *testing.T, api *acceptanceAPI) {
   required_providers { outline = { source = %q } }
 }
 `, providerAddress) + api.acceptanceCollectionGroupConfig(collection, group, "read")
+	config = api.withExpectedTeam(t, config)
 	wrongWorkspace := strings.Replace(config, api.apiKey, fixture.APIKey, 1)
 	if wrongWorkspace == config {
 		t.Fatal("foreign provider config did not replace the disposable admin key")
@@ -221,8 +213,8 @@ func testAccCollectionGroupForbidden(t *testing.T, api *acceptanceAPI) {
 			text = strings.Join(strings.Fields(err.Error()), " ")
 		}
 		if !strings.Contains(text, "Unable to "+operation+" collection group") ||
-			!strings.Contains(text, "collections.info: HTTP 403") || !strings.Contains(text, "authorization_error") {
-			t.Fatalf("expected foreign-key %s refusal with collections.info HTTP 403 authorization_error, got %v", operation, err)
+			!strings.Contains(text, "expected_team_id") {
+			t.Fatalf("expected foreign-key %s refusal due to workspace mismatch, got %v", operation, err)
 		}
 		retained()
 	}

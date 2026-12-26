@@ -7,13 +7,13 @@ description: |-
 
 # Membership refresh
 
-This guide applies only to refresh of `outline_collection_user`, `outline_collection_group`, and `outline_group_member` on Outline 1.10.1. It does not change other resources, name lookups, mutation preflights, import discovery, or post-removal verification.
+This guide applies only to refresh of `outline_collection_user`, `outline_collection_group`, and `outline_group_member` on Outline 1.14.1. It does not change other resources, name lookups, mutation preflights, import discovery, or post-removal verification.
 
 ## Positive refresh and its audit scope
 
-Each refresh verifies the active admin caller and reads the parents again. API-key-owner refusal for direct collection grants, archived-collection refusal, and external-group restrictions remain in force. There is no authentication, parent, or membership cache.
+Each refresh verifies the active admin caller and reads the parents again. API-key-owner refusal for direct collection grants, archived-collection refusal, and external-group restrictions remain in force. The provider does not reuse authentication, parents, or membership lists across refreshes. Direct user grants also require `ownerIds` and refuse collection owners. Set `expected_team_id` to catch a wrong workspace before refresh.
 
-The provider uses the freshly read principal name as the membership endpoint's `query`. These endpoints search user or group names with a case-insensitive literal substring, not a UUID, email, or exact-name lookup. The server's [QueryHelper](https://github.com/outline/outline/blob/4a5a616a21be800257dc11cef4263d0dd0412156/server/storage/QueryHelper.ts) escapes percent, underscore, and backslash before adding substring wildcards. The provider sends the raw name without SQL escaping. Blank, invalid UTF-8, and NUL-containing names use the unfiltered list instead.
+The provider uses the freshly read principal name as the membership endpoint's `query`. These endpoints search user or group names with a case-insensitive literal substring, not a UUID, email, or exact-name lookup. The server's [QueryHelper](https://github.com/outline/outline/blob/6172afe9824a23a953f1622ab20aaaae26f31b7d/server/storage/QueryHelper.ts) escapes percent, underscore, and backslash before adding substring wildcards. The provider sends the raw name without SQL escaping. Blank, invalid UTF-8, and NUL-containing names use the unfiltered list instead.
 
 A name is only a way to narrow the list. The provider identifies the target by its exact UUID and accepts it only after every filtered page passes the same envelope, identity, associated-principal, permission, duplicate, pagination, and stable-total checks as the full list. It does not stop on the first matching page or filter by permission. Same-name principals require the entire filtered walk. Collection/principal pairs are not database-unique in this release; a conflicting pair on a later filtered page is an error.
 
@@ -54,4 +54,4 @@ The unique-name fixtures each match one row. Unique names alone do not guarantee
 
 These counts are mock request measurements, not production speed measurements. The mocks disable pacing and preencode responses. The production client still shares a five-requests-per-second limiter, and real HTTP, database work, contention, server errors, and parent resources add cost. Increasing Terraform parallelism does not remove that client's rate limit.
 
-The pinned primary handlers are [collections.memberships and collections.group_memberships](https://github.com/outline/outline/blob/4a5a616a21be800257dc11cef4263d0dd0412156/server/routes/api/collections/collections.ts) and [groups.memberships](https://github.com/outline/outline/blob/4a5a616a21be800257dc11cef4263d0dd0412156/server/routes/api/groups/groups.ts). The latter searches the joined user name despite its schema comment describing group names.
+The pinned primary handlers are [collections.memberships and collections.group_memberships](https://github.com/outline/outline/blob/6172afe9824a23a953f1622ab20aaaae26f31b7d/server/routes/api/collections/collections.ts) and [groups.memberships](https://github.com/outline/outline/blob/6172afe9824a23a953f1622ab20aaaae26f31b7d/server/routes/api/groups/groups.ts). The latter searches the joined user name despite its schema comment describing group names.

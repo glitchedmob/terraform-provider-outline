@@ -76,8 +76,8 @@ func acceptanceRateLimitSetup(t *testing.T, api *acceptanceAPI, action, operatio
 			}
 		}
 	}
-	if result.Version != "1.10.1" || !result.Enabled || result.Multiplier != 1 || !reflect.DeepEqual(result.Quotas, acceptanceQuotas) {
-		t.Fatal("live stack must use Outline 1.10.1 with its enabled limiter and multiplier-1 quota table")
+	if result.Version != "1.14.1" || !result.Enabled || result.Multiplier != 1 || !reflect.DeepEqual(result.Quotas, acceptanceQuotas) {
+		t.Fatal("live stack must use Outline 1.14.1 with its enabled limiter and multiplier-1 quota table")
 	}
 	return result
 }

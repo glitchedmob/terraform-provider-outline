@@ -2,7 +2,7 @@
 services:
   oidc:
     # Reuse the pinned image's Node runtime. No extra package install or real IdP.
-    image: docker.getoutline.com/outlinewiki/outline:${OUTLINE_VERSION:-1.10.1}
+    image: docker.getoutline.com/outlinewiki/outline:${OUTLINE_VERSION:-1.14.1}
     entrypoint: ["node", "/fixtures/oidc-provider.cjs"]
     ports:
       - "127.0.0.1:${OUTLINE_OIDC_TEST_PORT:?test runner must choose a port}:8080"

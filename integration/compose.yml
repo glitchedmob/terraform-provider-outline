@@ -24,11 +24,12 @@ services:
       retries: 30
 
   outline:
-    image: docker.getoutline.com/outlinewiki/outline:${OUTLINE_VERSION:-1.10.1}
+    image: docker.getoutline.com/outlinewiki/outline:${OUTLINE_VERSION:-1.14.1}
     ports:
       - "127.0.0.1:${OUTLINE_TEST_PORT:?test runner must choose a port}:3000"
     environment:
       NODE_ENV: production
+      ENABLE_UPDATES: "false"
       URL: http://127.0.0.1:${OUTLINE_TEST_PORT}
       PORT: "3000"
       DATABASE_URL: postgres://outline:acceptance-test-password@postgres:5432/outline

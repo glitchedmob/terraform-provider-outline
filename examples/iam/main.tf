@@ -9,6 +9,7 @@ terraform {
 
 # Set OUTLINE_API_KEY to an active admin's key, not Alice's.
 # Set OUTLINE_BASE_URL to this workspace's API URL, including /api.
+# Set OUTLINE_TEAM_ID to its trusted UUID from auth.info.
 provider "outline" {
   timeout_seconds = 30
 }

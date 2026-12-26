@@ -40,7 +40,11 @@ func TestUserPartialCreateTerraformRecovery(t *testing.T) {
 		}
 		switch req.URL.Path {
 		case "/api/auth.info":
-			groupTestEncode(t, w, userTestAuth(userTestOwner()))
+			groupTestEncode(t, w, userTestGuestAuth())
+			return
+		case "/api/groups.list":
+			memberTestBody(t, w, req, map[string]any{"userId": userTestID, "limit": float64(1), "offset": float64(0)})
+			groupTestEncode(t, w, groupTestList([]client.Group{}, 0, 1, 0))
 			return
 		case "/api/users.list":
 			userTestListOffset(t, w, req)
@@ -62,8 +66,11 @@ func TestUserPartialCreateTerraformRecovery(t *testing.T) {
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
-			// Outline stores a member first, despite the requested guest role.
-			groupTestEncode(t, w, userTestInviteEnvelope(current))
+			invited := *current
+			invited.Role = groupTestPointer(client.UserRoleGuest)
+			reply := userTestInviteEnvelope(&invited)
+			reply["data"].(map[string]any)["sent"] = body.Invites
+			groupTestEncode(t, w, reply)
 			return
 		case "/api/users.info", "/api/users.update_role", "/api/users.activate", "/api/users.suspend", "/api/users.delete":
 			var body map[string]any

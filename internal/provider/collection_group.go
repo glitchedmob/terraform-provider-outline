@@ -54,6 +54,9 @@ func (m collectionGroupModel) pair() (collection, group uuid.UUID, err error) {
 // Grant management does not edit the collection default. In particular, the
 // collection resource's rejection of an admin default does not apply here.
 func activeCollectionGrantTarget(collection *client.Collection) error {
+	if collection.OwnerId.IsSpecified() && !collection.OwnerId.IsNull() {
+		return errors.New("personal collections cannot receive managed grants")
+	}
 	if !collection.ArchivedAt.IsNull() {
 		return errors.New("archived collections cannot receive managed grants; restore the collection outside Terraform before managing its grants")
 	}
@@ -197,7 +200,7 @@ func (a *apiClient) observeCollectionGroupWithRefresh(ctx context.Context, colle
 	return a.readCollectionGroupPages(ctx, collection, group)
 }
 
-// v1.10.1 has no update_group endpoint: add_group is an upsert. Always supply
+// v1.14.1 has no update_group endpoint: add_group is an upsert. Always supply
 // permission, overriding its read_write default rather than silently escalating.
 func (a *apiClient) writeCollectionGroup(ctx context.Context, collection, group uuid.UUID, permission client.Permission) (*client.GroupMembership, error) {
 	if !permission.Valid() {
@@ -239,7 +242,7 @@ func (a *apiClient) removeCollectionGroup(ctx context.Context, collection, group
 		absent := r.JSON400
 		if requestErr != nil || r.StatusCode() != http.StatusBadRequest || absent == nil || absent.Ok == nil || *absent.Ok ||
 			absent.Status == nil || *absent.Status != http.StatusBadRequest || absent.Error == nil || *absent.Error != "invalid_request" ||
-			absent.Message == nil || *absent.Message != "This Group is not a part of the collection" {
+			absent.Message == nil || *absent.Message != "This group is not a part of the collection" {
 			return errors.New(err.Error())
 		}
 	} else {

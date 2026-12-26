@@ -22,7 +22,7 @@ func (d *userDataSource) Metadata(_ context.Context, req datasource.MetadataRequ
 }
 func (d *userDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "Looks up an Outline user by UUID or exact normalized email. Email lookup checks all pages, including pending and suspended accounts, and rejects ambiguity. Requires an active admin-owned API key. Tested with Outline 1.10.1.",
+		MarkdownDescription: "Looks up an Outline user by UUID or exact normalized email. Email lookup checks all pages, including pending and suspended accounts, and rejects ambiguity. Requires an active admin-owned API key. Tested with self-hosted Outline 1.14.1.",
 		Attributes: map[string]schema.Attribute{
 			"id":        schema.StringAttribute{Optional: true, Computed: true, MarkdownDescription: "Canonical lowercase, nonzero user UUID. Configure exactly one of id or email.", Validators: append(groupIDValidators(), stringvalidator.ExactlyOneOf(path.MatchRoot("email")))},
 			"email":     schema.StringAttribute{Optional: true, Computed: true, MarkdownDescription: "Exact email after lowercase normalization. Configure exactly one of id or email. No substring or display-name matching.", Validators: userEmailValidators()},

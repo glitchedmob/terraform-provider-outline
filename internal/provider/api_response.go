@@ -19,9 +19,9 @@ var errNotFound = errors.New("outline object not found")
 // absence candidate; callers must verify their endpoint's missing-object contract.
 func (a *apiClient) checkResponse(operation string, response *http.Response, body []byte, requestErr error) error {
 	if requestErr != nil {
-		for _, limitErr := range []error{errRateLimitWaitBudget, errRateLimitRetryLimit} {
-			if errors.Is(requestErr, limitErr) {
-				return fmt.Errorf("%s: %w", operation, limitErr)
+		for _, safeErr := range []error{errRateLimitWaitBudget, errRateLimitRetryLimit, errTeamMismatch, errTeamUnverified} {
+			if errors.Is(requestErr, safeErr) {
+				return fmt.Errorf("%s: %w", operation, safeErr)
 			}
 		}
 		if errors.Is(requestErr, context.Canceled) {

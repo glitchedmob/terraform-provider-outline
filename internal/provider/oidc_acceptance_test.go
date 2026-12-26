@@ -172,11 +172,6 @@ func TestAccOIDCFirstLogin(t *testing.T) {
 	if os.Getenv("TF_ACC") != "1" {
 		t.Skip("set TF_ACC=1 to start the disposable Outline and OIDC fixture")
 	}
-	if version := os.Getenv("OUTLINE_VERSION"); version != "" && version != "1.10.1" {
-		t.Skip("OIDC first-login fixture is verified only on Outline 1.10.1")
-	}
-	t.Setenv("OUTLINE_API_KEY", "")
-	t.Setenv("OUTLINE_BASE_URL", "")
 	port := acceptanceLoopbackPort(t)
 	base, key, container := startAcceptanceStackWithOIDC(t, port)
 	api := acceptanceAPIWithCredentials(t, base, key, container)

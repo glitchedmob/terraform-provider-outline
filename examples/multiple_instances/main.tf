@@ -9,17 +9,19 @@ terraform {
 
 # Explicit credentials and URLs keep these clients independent of OUTLINE_*.
 provider "outline" {
-  alias           = "eu"
-  base_url        = var.eu_base_url
-  api_key         = var.eu_api_key
-  timeout_seconds = 30
+  alias            = "eu"
+  base_url         = var.eu_base_url
+  api_key          = var.eu_api_key
+  expected_team_id = var.eu_team_id
+  timeout_seconds  = 30
 }
 
 provider "outline" {
-  alias           = "us"
-  base_url        = var.us_base_url
-  api_key         = var.us_api_key
-  timeout_seconds = 30
+  alias            = "us"
+  base_url         = var.us_base_url
+  api_key          = var.us_api_key
+  expected_team_id = var.us_team_id
+  timeout_seconds  = 30
 }
 
 # Every resource and lookup is scoped to outline.eu.

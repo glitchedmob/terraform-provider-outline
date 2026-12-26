@@ -25,7 +25,7 @@ var errRateLimitRetryLimit = errors.New("HTTP 429 rate limited; automatic retry 
 
 // rateLimitDoer wraps, rather than runs inside, http.Client. Each network attempt
 // retains its timeout; a verified quota wait does not consume that timeout.
-// Only the four audited v1.10.1 routes below may replay a rejected write. See
+// Only the four audited v1.14.1 routes below may replay a rejected write. See
 // openapi/README.md for middleware execution order and pinned primary sources.
 // All mutable retry state is local to Do, including the total wait budget.
 type rateLimitDoer struct {

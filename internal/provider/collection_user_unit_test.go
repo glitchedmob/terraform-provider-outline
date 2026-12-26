@@ -208,6 +208,7 @@ func TestCollectionUserLifecycleRequestShapesAndNoCollateral(t *testing.T) {
 	other.Id = groupTestPointer(uuid.NewString())
 	members := []client.Membership{other}
 	collection := collectionTestCollection()
+	collection.OwnerIds = &[]uuid.UUID{uuid.MustParse(cuUnitOtherUserID)}
 	// Unlike the collection resource, grants allow a collection's admin default.
 	collection.Permission = nullable.NewNullableWithValue(client.PermissionAdmin)
 	beforeCollection := *collection

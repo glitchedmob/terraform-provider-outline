@@ -62,7 +62,7 @@ func (a *acceptanceAPI) acceptanceCollectionGroupFixture(ctx context.Context, ac
 			}
 		}
 	}
-	if !found || fixture.Version != "1.10.1" || fixture.Action != action {
+	if !found || fixture.Version != "1.14.1" || fixture.Action != action {
 		return fmt.Errorf("collection group fixture did not confirm the release and action: %s", data)
 	}
 	switch action {
@@ -197,7 +197,7 @@ func acceptanceCollectionGroupAbsentRemoval(t *testing.T, api *acceptanceAPI, co
 	absent := r.JSON400
 	if r.StatusCode() != http.StatusBadRequest || absent == nil || absent.Ok == nil || *absent.Ok ||
 		absent.Status == nil || *absent.Status != http.StatusBadRequest || absent.Error == nil || *absent.Error != "invalid_request" ||
-		absent.Message == nil || *absent.Message != "This Group is not a part of the collection" {
+		absent.Message == nil || *absent.Message != "This group is not a part of the collection" {
 		t.Fatalf("release absent-pair remove did not return the exact 400 envelope: HTTP %d: %s", r.StatusCode(), r.Body)
 	}
 	for _, malformed := range []bool{false, true} {

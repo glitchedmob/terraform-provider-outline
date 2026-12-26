@@ -9,7 +9,7 @@ description: |-
 
 Retrieves one existing Outline collection's metadata. Configure exactly one of `id` or `name`. Both attributes are optional and computed, so the lookup also returns the attribute you did not configure.
 
-Use an unrestricted API key owned by an active workspace admin. The provider verifies the caller before lookup. The data source targets Outline 1.10.1 only.
+Use an unrestricted API key owned by an active workspace admin. The provider verifies the caller before lookup. The data source targets Outline 1.14.1 only.
 
 ## Lookup behavior
 
@@ -17,11 +17,11 @@ ID lookup requires a canonical lowercase, nonzero UUID. A collection's short URL
 
 Name lookup compares exact, case-sensitive names across every page. Duplicate collection names are valid in Outline. No exact match or multiple exact matches produce an error; use a UUID to disambiguate. Active and archived collections participate in the same lookup, so an archived collection with the same name can make a name ambiguous.
 
-The lookup includes private and archived collections in the admin's workspace, but excludes trash. Name lookup sends `includeListOnly = true` and an explicit empty `statusFilter` array, which includes both active and archived collections in Outline 1.10.1. The provider validates every page, duplicate UUIDs, and consistent totals rather than accepting an incomplete list.
+The lookup includes private and archived collections in the admin's workspace, but excludes trash. Name lookup sends `includeListOnly = true` and an explicit empty `statusFilter` array, which includes both active and archived collections in Outline 1.14.1. The provider validates every page, duplicate UUIDs, and consistent totals rather than accepting an incomplete list.
 
 Workspace admins can read private collection metadata without membership. This does not grant access to private documents. The data source does not manage documents, collection grants, or the collection itself.
 
-A missing lookup returns an error, not an empty result. Only Outline's verified `collections.info` `404 not_found` proves UUID absence. A `403` never proves absence, including for a UUID missing from the workspace list. Inaccessible cross-workspace collections, failed admin checks, unexpected route or proxy 404 responses, and malformed pages remain errors.
+A missing lookup returns an error, not an empty result. A `collections.info` response of `404 not_found` means the collection is absent from the authenticated workspace. Another workspace's key can return the same response. Set `expected_team_id` to prevent a credential mix-up from removing resources from state. A `403`, an unexpected proxy or route response, or a failed admin check does not establish absence.
 
 ## Example usage
 

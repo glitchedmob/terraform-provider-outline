@@ -8,8 +8,8 @@ const { Team, User, Group, ExternalGroup, AuthenticationProvider } = require("./
 
 async function fixture() {
   const [groupId, action] = process.argv.slice(2);
-  if (version !== "1.10.1" || !["sync", "unsync"].includes(action)) {
-    throw new Error("Group member fixture requires Outline 1.10.1 and sync or unsync");
+  if (version !== "1.14.1" || !["sync", "unsync"].includes(action)) {
+    throw new Error("Group member fixture requires Outline 1.14.1 and sync or unsync");
   }
   await sequelize.authenticate();
   if ((await Team.count({ paranoid: false })) !== 1) {

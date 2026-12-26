@@ -7,7 +7,7 @@ description: |-
 
 # Outline provider
 
-The Outline provider manages workspace users, manually maintained groups, group memberships, active collections, and explicit collection group and user grants through the Outline HTTP API. It looks up users by UUID or exact normalized email, and groups and collections by UUID or exact name. The API contracts target Outline 1.10.1 only; compatibility with other releases is not claimed.
+The Outline provider manages workspace users, manually maintained groups, group memberships, active collections, and explicit collection group and user grants through the Outline HTTP API. It looks up users by UUID or exact normalized email, and groups and collections by UUID or exact name. The API contracts target Outline 1.14.1 only; compatibility with other releases is not claimed.
 
 ## Resources and data sources
 
@@ -32,6 +32,10 @@ Outline unavoidably creates a direct admin grant for the collection creator. A n
 
 Use an unrestricted admin-owned API key. User, group membership, collection, and both collection-grant resources verify an active workspace admin, including grant reads and import. User modifying actions refuse to target the key owner's account. The direct user-grant resource refuses the key owner's pair during every operation to prevent dropping or demoting stored collection control. Group membership operations support self-membership.
 
+Set `expected_team_id` or export `OUTLINE_TEAM_ID` before managing IAM. Use the workspace UUID from `auth.info` (`data.team.id`) obtained with a trusted key, and keep it fixed when rotating credentials. The provider checks the team before accessing resources or data sources. A missing or mismatched team stops the operation. Without this optional check, a valid key for another workspace can make existing resources look deleted and lead Terraform to plan replacements.
+
+For multiple workspaces, set `expected_team_id` separately on each alias. Do not derive it from the credentials under test.
+
 The [integrated IAM example](https://github.com/glitchedmob/terraform-provider-outline/tree/main/examples/iam) connects all six resources and three lookups. Provisioning does not verify an OIDC handshake or IdP login.
 
 ## Example usage
@@ -45,7 +49,7 @@ terraform {
   }
 }
 
-# Set OUTLINE_API_KEY in the environment.
+# Set OUTLINE_API_KEY and the trusted workspace UUID (OUTLINE_TEAM_ID).
 # Set OUTLINE_BASE_URL for a self-hosted instance, including its /api path.
 provider "outline" {
   timeout_seconds = 30
@@ -72,7 +76,7 @@ Configuration validates local values and creates an HTTP client. It makes no API
 
 ## Rate limits and errors
 
-Outline 1.10.1 limits `groups.create` to 10 requests per minute, `users.invite` to 50 per hour, `collections.add_user` to 100 per hour, and `users.delete` to 10 per hour before the resource mutation runs. Server multipliers and shared IP or credential quotas can change available capacity. Five-per-second pacing alone does not avoid these quotas.
+Outline 1.14.1 limits `groups.create` to 10 requests per minute, `users.invite` to 50 per hour, `collections.add_user` to 100 per hour, and `users.delete` to 10 per hour before the resource mutation runs. Server multipliers and shared IP or credential quotas can change available capacity. Five-per-second pacing alone does not avoid these quotas.
 
 The provider retries only those four POST operations after the exact Outline `429 rate_limit_exceeded` envelope with `ok = false`, `status = 429`, and message `Rate limit exceeded for this operation`. It also requires JSON content type, a valid positive `Retry-After`, and consistent depleted-bucket quota headers. It accepts integer seconds or a future HTTP date, with at least a one-second wait. Unknown or proxy 429s, invalid headers, malformed responses, transport errors, timeouts, and 5xx responses never replay writes. Redirect and origin restrictions apply to every attempt.
 
@@ -89,5 +93,6 @@ This provider is not published to the Terraform Registry yet. The example uses t
 
 - `api_key` (String, Sensitive) Outline API key sent as a bearer token. Required through this attribute or the `OUTLINE_API_KEY` environment variable. Leading and trailing whitespace is trimmed; the token must not contain whitespace or control characters.
 - `base_url` (String) Outline API base URL, including the `/api` path. Defaults to `https://app.getoutline.com/api`. May also be set with the `OUTLINE_BASE_URL` environment variable. Must use HTTP or HTTPS and must not include credentials, a query string, or a fragment.
-- `rate_limit_wait_seconds` (Number) Total rate-limit wait budget per API call in seconds, with at most three retries per call. Defaults to `120`; `0` disables retries. Must be an integer from `0` through `3600`. Only audited Outline 1.10.1 pre-mutation 429 errors with valid Retry-After can retry groups.create, users.invite, collections.add_user, and users.delete. Network attempts have a separate timeout_seconds limit; context cancellation stops waits. Hourly quotas normally fail rather than wait an hour with the default budget.
+- `expected_team_id` (String) Canonical lowercase, nonzero UUID of the expected Outline workspace. Defaults to `OUTLINE_TEAM_ID` when set. Before a resource or data source accesses Outline, the provider verifies that `auth.info` returns this team ID. A mismatch or failed check stops the operation. Omit both settings to disable this check.
+- `rate_limit_wait_seconds` (Number) Total rate-limit wait budget per API call in seconds, with at most three retries per call. Defaults to `120`; `0` disables retries. Must be an integer from `0` through `3600`. Only audited Outline 1.14.1 pre-mutation 429 errors with valid Retry-After can retry groups.create, users.invite, collections.add_user, and users.delete. Network attempts have a separate timeout_seconds limit; context cancellation stops waits. Hourly quotas normally fail rather than wait an hour with the default budget.
 - `timeout_seconds` (Number) Timeout for each HTTP attempt in seconds, including request pacing and response reads, but excluding rate-limit waits. Defaults to `30`. Must be a positive integer no greater than `9223372036`. Context cancellation can stop both attempts and waits sooner.

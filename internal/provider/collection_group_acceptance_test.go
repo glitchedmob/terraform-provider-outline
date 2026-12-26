@@ -108,7 +108,7 @@ func (a *acceptanceAPI) acceptanceCollectionGroupPermission(collection, group, p
 	return nil
 }
 
-// Outline 1.10.1 has no separate update_group route. add_group is an upsert.
+// Outline 1.14.1 has no separate update_group route. add_group is an upsert.
 // Bulk seeding validates each write, then lists once instead of after every row.
 func (a *acceptanceAPI) acceptanceUpsertCollectionGroup(collection, group, permission string) (acceptanceCollectionGroupRecord, error) {
 	role := client.Permission(permission)

@@ -25,7 +25,7 @@ func (d *collectionDataSource) Metadata(_ context.Context, req datasource.Metada
 
 func (d *collectionDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "Looks up one Outline collection by canonical UUID or exact, case-sensitive name. Requires an active admin-owned API key. Name lookup validates every page, includes private and archived collections via admin includeListOnly, excludes trash, and rejects ambiguity. Metadata visibility does not grant access to private documents. Tested with Outline 1.10.1.",
+		MarkdownDescription: "Looks up one Outline collection by canonical UUID or exact, case-sensitive name. Requires an active admin-owned API key. Name lookup validates every page, includes private and archived collections via admin includeListOnly, excludes trash, and rejects ambiguity. Metadata visibility does not grant access to private documents. Tested with Outline 1.14.1.",
 		Attributes: map[string]schema.Attribute{
 			"id":          schema.StringAttribute{Optional: true, Computed: true, MarkdownDescription: "Canonical lowercase, nonzero collection UUID. Configure exactly one of id or name.", Validators: append(groupIDValidators(), stringvalidator.ExactlyOneOf(path.MatchRoot("name")))},
 			"name":        schema.StringAttribute{Optional: true, Computed: true, MarkdownDescription: "Exact, case-sensitive name, 1 to 200 UTF-16 code units. Configure exactly one of id or name. Duplicate names are valid in Outline; use UUID to disambiguate. Name lookup does not apply the resource's trimming or URL restrictions to existing collections.", Validators: []validator.String{outlineStringLength{min: 1, max: 200}}},

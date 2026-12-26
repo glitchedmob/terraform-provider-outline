@@ -195,10 +195,11 @@ func TestGroupLifecycle(t *testing.T) {
 			if !groupTestDecode(t, w, req, &body) {
 				return
 			}
-			if body.Name != "Engineering" || body.DisableMentions == nil || !*body.DisableMentions || body.ExternalId != nil {
+			if body.Name != "Engineering" || body.DisableMentions == nil || !*body.DisableMentions || body.ExternalId != nil || body.Description == nil || *body.Description != "Initial description" {
 				t.Errorf("create body: %+v", body)
 			}
 			current.DisableMentions = body.DisableMentions
+			current.Description = nullable.NewNullableWithValue(*body.Description)
 		case "/api/groups.update":
 			var body client.GroupsUpdateJSONRequestBody
 			if !groupTestDecode(t, w, req, &body) {
@@ -248,8 +249,8 @@ func TestGroupLifecycle(t *testing.T) {
 	if got := groupTestStateModel(t, created.State); !reflect.DeepEqual(got, model) {
 		t.Fatalf("create state: %+v, want %+v", got, model)
 	}
-	if !reflect.DeepEqual(calls, []string{"/api/groups.create", "/api/groups.update"}) {
-		t.Fatalf("description must be set by a second write: %v", calls)
+	if !reflect.DeepEqual(calls, []string{"/api/groups.create"}) {
+		t.Fatalf("description should be set during creation: %v", calls)
 	}
 	// Omitted optional fields reset to their defaults without replacing identity.
 	model.Name, model.Description, model.DisableMentions = types.StringValue("Renamed"), types.StringValue(""), types.BoolValue(false)
@@ -279,7 +280,7 @@ func TestGroupLifecycle(t *testing.T) {
 	if deleted.Diagnostics.HasError() {
 		t.Fatal(deleted.Diagnostics)
 	}
-	wantCalls := []string{"/api/groups.create", "/api/groups.update", "/api/groups.info", "/api/groups.update", "/api/groups.info", "/api/groups.info", "/api/groups.info", "/api/groups.delete"}
+	wantCalls := []string{"/api/groups.create", "/api/groups.info", "/api/groups.update", "/api/groups.info", "/api/groups.info", "/api/groups.info", "/api/groups.delete"}
 	if !reflect.DeepEqual(calls, wantCalls) {
 		t.Fatalf("unexpected requests/replayed writes: %v", calls)
 	}

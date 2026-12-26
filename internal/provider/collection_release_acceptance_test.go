@@ -24,7 +24,7 @@ import (
 	tcexec "github.com/testcontainers/testcontainers-go/exec"
 )
 
-// Outline 1.10.1's collections.list excludes archives only when statusFilter
+// Outline 1.14.1's collections.list excludes archives only when statusFilter
 // is omitted. Admin includeListOnly bypasses the caller's collection IDs.
 // CollectionsUpdateSchema accepts CollectionPermission.Admin, and update
 // assigns it as the default. Exercise those released routes, not mock responses.

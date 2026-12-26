@@ -11,9 +11,9 @@ Manages an active Outline collection's name, Markdown landing-page description, 
 
 This resource does not manage documents, direct user grants, or group grants. Default access is separate from those grants. Making a collection private does not remove its existing memberships. Use the [collection group resource](https://registry.terraform.io/providers/glitchedmob/outline/latest/docs/resources/collection_group) or [collection user resource](https://registry.terraform.io/providers/glitchedmob/outline/latest/docs/resources/collection_user) to manage an explicit grant separately.
 
-Use an unrestricted API key owned by an active workspace admin. The provider verifies the caller for every operation, including refresh and import. The resource targets Outline 1.10.1 only.
+Use an unrestricted API key owned by an active workspace admin. The provider verifies the caller for every operation, including refresh and import. The resource targets Outline 1.14.1 only.
 
-Archived collections cannot be managed or imported. Restore them outside Terraform first, or use the [collection data source](https://registry.terraform.io/providers/glitchedmob/outline/latest/docs/data-sources/collection). The server also supports `admin` as a default collection permission, but this resource rejects that value, including during refresh and import. Change it outside Terraform to `read`, `read_write`, or private before importing. The data source can read it without changing it.
+The resource does not manage personal collections. Archived collections cannot be managed or imported. Restore them outside Terraform first, or use the [collection data source](https://registry.terraform.io/providers/glitchedmob/outline/latest/docs/data-sources/collection). The server also supports `admin` as a default collection permission, but this resource rejects that value, including during refresh and import. Change it outside Terraform to `read`, `read_write`, or private before importing. The data source can read it without changing it.
 
 ## Example usage
 
@@ -41,15 +41,15 @@ resource "outline_collection" "engineering" {
 
 Outline creates a direct collection-admin membership for the API-key owner when creating a collection. The provider cannot suppress this server behavior.
 
-Changing default access from `read_write` to `read` or private can also create a direct caller-admin membership, but only when the caller has no direct membership. The server does not upgrade an existing direct membership in this case. Outline 1.10.1 can create that grant even when an update omits permission. The provider avoids this omission bug by always sending the desired value, including null for private.
+Changing default access from `read_write` to `read` or private can also create a direct caller-admin membership, but only when the caller has no direct membership. The server does not upgrade an existing direct membership in this case. Omitting permission on an API update preserves the default and does not add a grant. The provider sends the intended permission explicitly, including null for private.
 
-The collection resource does not remove or reconcile these caller-admin grants, and a private default does not revoke direct or group access. A new direct-grant resource never silently adopts them and refuses the API-key owner's pair even during read and import. To manage a creator grant intentionally, use another active admin's key and import the pair into `outline_collection_user`. Review memberships separately.
+The collection resource does not remove or reconcile these caller-admin grants, and a private default does not revoke direct or group access. A new direct-grant resource never silently adopts them and refuses the API-key owner's pair even during read and import. If the creator is not a collection owner, you can import the pair into `outline_collection_user` with another active admin's key. Review memberships separately.
 
 Workspace admins can read private collection metadata without membership. That metadata access does not grant access to private documents.
 
 ## Refresh and failed-create recovery
 
-Refresh removes a collection from state only after `collections.info` returns Outline's verified `404 not_found` response. A `403` is always an error, even if a complete workspace list does not contain the UUID. It can refer to an inaccessible collection in another workspace. Unexpected proxy or route 404 responses, failed admin verification, and malformed responses also retain state.
+A `collections.info` response of `404 not_found` means the collection is absent from the authenticated workspace. Another workspace's key can return the same response. Set `expected_team_id` to prevent a credential mix-up from removing resources from state. A `403`, an unexpected proxy or route response, or a failed admin check does not establish absence.
 
 Once creation returns a usable UUID, the provider retains it in state before validating the rest of the response. Terraform taints failed creates. Inspect the collection and fix the reported error, then untaint it to reconcile in place:
 
@@ -64,7 +64,7 @@ Use your resource's address. Do not accept replacement blindly. The destruction 
 
 Destroy is blocked by default and returns an error while retaining the collection in state. To permit deletion, set `allow_destroy = true` and apply it while the resource is still in configuration. Then review the destroy plan. Removing the resource block first uses the last guard value stored in state.
 
-Deletion calls `collections.delete`. Outline 1.10.1 soft-deletes the collection and trashes its published, non-archived, non-template, non-trial documents. Archived documents, templates, and trial-import documents are not trashed by this operation. Drafts detach from the collection asynchronously. Direct user and group collection-grant rows remain, and the server clears the workspace's default-collection setting if it pointed to this collection.
+Outline 1.14.1 soft-deletes the collection and trashes published documents, including archived documents. Drafts detach from the collection asynchronously. Direct user and group collection-grant rows remain, and the server clears the workspace's default-collection setting if it pointed to this collection.
 
 Soft deletion is destructive, not a safe handoff or an immediate full purge. Deleted documents become eligible for permanent cleanup after 30 days. The provider has no restore operation. Outline also refuses to delete the workspace's last non-trashed collection, even with `allow_destroy = true`.
 
@@ -79,7 +79,7 @@ To stop managing a collection without deleting it, back up state, remove only it
 
 ### Optional
 
-- `allow_destroy` (Boolean) Permit destructive collections.delete on Terraform destroy. Defaults to false, which returns an error and retains state. Apply true before destroying. The server trashes published, non-archived ordinary documents, detaches drafts asynchronously, and retains collection grant rows. This is not non-destructive or an immediate full purge. Import resets this local guard to false.
+- `allow_destroy` (Boolean) Permit destructive collections.delete on Terraform destroy. Defaults to false, which returns an error and retains state. Apply true before destroying. The server trashes published documents, including archived documents, detaches drafts asynchronously, and retains collection grant rows. This is not non-destructive or an immediate full purge. Import resets this local guard to false.
 - `description` (String) Markdown landing-page description, at most 100000 Unicode code points. Defaults to an empty string; removing configuration clears it. Rich-editor changes outside Terraform can rewrite the returned Markdown.
 - `permission` (String) Default workspace access, read or read_write. Omitted or null means private and removes default access on apply. The provider always sends an explicit value or JSON null, never an omitted update permission. Direct user/group grants remain separate and are not removed when this becomes null. The server's admin default is not supported by this resource.
 - `sharing` (Boolean) Allow public document sharing in this collection. Defaults to false, explicitly overriding Outline's true creation default. Workspace sharing policies still apply.

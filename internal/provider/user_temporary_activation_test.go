@@ -41,7 +41,7 @@ func TestUserTemporaryActivationRefusalUsesFreshAccount(t *testing.T) {
 					}
 				})}
 				model := userTestModel()
-				model.Role, model.Name, model.Suspended = types.StringValue("guest"), types.StringValue("Refused rename"), types.BoolValue(true)
+				model.Role, model.Name, model.Suspended = types.StringValue("viewer"), types.StringValue("Refused rename"), types.BoolValue(true)
 				model.AllowTemporaryActivationForRoleChange = consent.value
 				plan := userTestPlan(t, r, model)
 				prior := userTestModel()
@@ -73,8 +73,8 @@ func TestUserTemporaryActivationSafePaths(t *testing.T) {
 		{"retired name only", true, true, false, "member", "Renamed", []string{"update"}},
 		{"enable option only", true, true, true, "member", "OIDC User", nil},
 		{"explicit reactivation", true, false, false, "member", "OIDC User", []string{"activate"}},
-		{"explicit reactivation with role and name", true, false, false, "guest", "Renamed", []string{"activate", "update_role", "update"}},
-		{"active role and name then suspend", false, true, false, "guest", "Renamed", []string{"update_role", "update", "suspend"}},
+		{"explicit reactivation with role and name", true, false, false, "viewer", "Renamed", []string{"activate", "update_role", "update"}},
+		{"active role and name then suspend", false, true, false, "viewer", "Renamed", []string{"update_role", "update", "suspend"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -133,7 +133,7 @@ func TestUserCreateRefusesTemporaryActivationAfterFreshSuspension(t *testing.T) 
 		}
 	})}
 	model := userTestModel()
-	model.Role, model.Suspended = types.StringValue("guest"), types.BoolValue(true)
+	model.Role, model.Suspended = types.StringValue("viewer"), types.BoolValue(true)
 	response := userTestCreate(t, r, model)
 	groupTestDiagnostics(t, response.Diagnostics, "refusing to temporarily activate")
 	groupTestDiagnostics(t, response.Diagnostics, "user ID has been retained")

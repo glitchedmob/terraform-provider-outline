@@ -8,10 +8,10 @@ const { Team, User, Group, Collection, Document, ExternalGroup, AuthenticationPr
 
 async function fixture() {
   const [action, id] = process.argv.slice(2);
-  if (version !== "1.10.1" || !["sync", "unsync", "archive", "restore"].includes(action) ||
+  if (version !== "1.14.1" || !["sync", "unsync", "archive", "restore"].includes(action) ||
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id || "") ||
       id === "00000000-0000-0000-0000-000000000000") {
-    throw new Error("Collection group fixture requires Outline 1.10.1, a known action, and a canonical nonzero UUID");
+    throw new Error("Collection group fixture requires Outline 1.14.1, a known action, and a canonical nonzero UUID");
   }
   await sequelize.authenticate();
   if ((await Team.count({ paranoid: false })) !== 1) {

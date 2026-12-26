@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -29,6 +30,7 @@ type acceptanceCollectionUserFixture struct {
 	Archived         bool
 	PreviousExport   *bool `json:"previous_export"`
 	ViewersCanExport bool  `json:"viewers_can_export"`
+	GuestsEnabled    bool  `json:"-"`
 }
 
 // This helper can change only guarded metadata in this disposable release stack.
@@ -64,7 +66,7 @@ func (a *acceptanceAPI) acceptanceCollectionUserFixtureMetadata(ctx context.Cont
 			}
 		}
 	}
-	if !found || fixture.Version != "1.10.1" || fixture.Action != action || fixture.CollectionID != id {
+	if !found || fixture.Version != "1.14.1" || fixture.Action != action || fixture.CollectionID != id {
 		return nil, fmt.Errorf("collection user metadata fixture did not confirm release, action, and collection: %s", data)
 	}
 	if action == "archive" || action == "restore" {
@@ -93,6 +95,10 @@ func (a *acceptanceAPI) acceptanceCollectionUserFixtureMetadata(ctx context.Cont
 				r.JSON200.Data.Team.Preferences.GetOrEmpty()["viewersCanExport"] != fixture.ViewersCanExport {
 				return nil, fmt.Errorf("auth.info did not confirm the viewer export preference: HTTP %d", r.StatusCode())
 			}
+			if r.JSON200.Data.Team.Entitlements == nil {
+				return nil, fmt.Errorf("auth.info did not return team entitlements")
+			}
+			fixture.GuestsEnabled = slices.Contains(*r.JSON200.Data.Team.Entitlements, client.Guests)
 		}
 	}
 	return &fixture, nil

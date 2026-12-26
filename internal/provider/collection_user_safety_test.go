@@ -126,6 +126,52 @@ func TestCollectionUserRefusesAPIKeyOwnerEveryOperation(t *testing.T) {
 	}
 }
 
+func TestCollectionUserProtectsCollectionOwners(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		owners any
+	}{
+		{"owner", []string{cuUnitOtherUserID, cuUnitUserID}},
+		{"missing", nil},
+		{"null", nil},
+		{"null entry", []any{nil}},
+		{"zero", []string{uuid.Nil.String()}},
+		{"duplicate", []string{cuUnitOtherUserID, cuUnitOtherUserID}},
+		{"too many", []uuid.UUID{uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()}},
+	} {
+		for _, operation := range []string{"create", "read", "update", "delete", "import"} {
+			t.Run(tc.name+"/"+operation, func(t *testing.T) {
+				parent := cuUnitJSONMap(t, collectionTestCollection())
+				if tc.name == "missing" {
+					delete(parent, "ownerIds")
+				} else {
+					parent["ownerIds"] = tc.owners
+				}
+				r := &collectionUserResource{api: cuUnitClient(t, func(w http.ResponseWriter, req *http.Request) {
+					switch req.URL.Path {
+					case "/api/auth.info":
+						groupTestEncode(t, w, userTestAuth(userTestOwner()))
+					case "/api/collections.info":
+						groupTestEncode(t, w, map[string]any{"ok": true, "status": 200, "data": parent})
+					default:
+						t.Errorf("unsafe owner preflight reached %s", req.URL.Path)
+					}
+				})}
+				current := cuUnitModel()
+				current.Permission = types.StringValue("admin")
+				diagnostics, state := cuUnitOperation(t, r, operation, current, cuUnitModel())
+				cuUnitAssertFailureState(t, operation, diagnostics, state, current)
+				if tc.name == "owner" {
+					groupTestDiagnostics(t, diagnostics, "collection owner's direct grant")
+					groupTestDiagnostics(t, diagnostics, "terraform state rm")
+				} else {
+					groupTestDiagnostics(t, diagnostics, "ownerIds")
+				}
+			})
+		}
+	}
+}
+
 func TestCollectionUserArchivedCollectionsRefused(t *testing.T) {
 	for _, operation := range []string{"create", "read", "update", "delete", "import"} {
 		t.Run(operation, func(t *testing.T) {

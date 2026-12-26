@@ -32,11 +32,11 @@ func (r *groupMemberResource) Metadata(_ context.Context, req resource.MetadataR
 
 func (r *groupMemberResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "Manages one user's membership in a manually maintained Outline group. Requires an active admin-owned API key. Existing pairs require import. Externally linked or synchronized groups are refused. Tested with Outline 1.10.1.",
+		MarkdownDescription: "Manages one user's membership in a manually maintained Outline group. Requires an active admin-owned API key. Existing pairs require import. Externally linked or synchronized groups are refused. Tested with self-hosted Outline 1.14.1.",
 		Attributes: map[string]schema.Attribute{
 			"id":         schema.StringAttribute{Computed: true, MarkdownDescription: "Stable composite `group_id/user_id`, separated by exactly one slash. This is the import ID, not Outline's returned `userId-groupId` string."},
 			"group_id":   schema.StringAttribute{Required: true, MarkdownDescription: "Canonical lowercase, nonzero group UUID. Changing it replaces this membership.", Validators: groupIDValidators(), PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()}},
-			"user_id":    schema.StringAttribute{Required: true, MarkdownDescription: "Canonical lowercase, nonzero user UUID. The user must already exist in the workspace. Pending invitations need no password, SMTP, or first sign-in. Changing it replaces this membership.", Validators: groupIDValidators(), PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()}},
+			"user_id":    schema.StringAttribute{Required: true, MarkdownDescription: "Canonical lowercase, nonzero user UUID. The user must already exist in the workspace. Guests cannot join groups. Pending invitations need no password, SMTP, or first sign-in. Changing it replaces this membership.", Validators: groupIDValidators(), PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()}},
 			"permission": schema.StringAttribute{Optional: true, Computed: true, Default: stringdefault.StaticString("member"), MarkdownDescription: "Group permission, `member` or `admin`. Defaults to `member`, including when reconciling an imported pair. This does not change the user's workspace role.", Validators: []validator.String{stringvalidator.OneOf("member", "admin")}},
 		},
 	}
@@ -86,9 +86,16 @@ func (r *groupMemberResource) Create(ctx context.Context, req resource.CreateReq
 		return
 	}
 	group, user, err := plan.pair()
+	if err == nil {
+		var target *client.User
+		target, err = r.api.groupMemberTarget(ctx, group, user)
+		if err == nil && *target.Role == client.UserRoleGuest {
+			err = errors.New("guests cannot join groups in Outline. Choose a non-guest user or manage a direct collection grant instead")
+		}
+	}
 	var current *client.GroupUser
 	if err == nil {
-		current, err = r.api.observeGroupMember(ctx, group, user)
+		current, err = r.api.readGroupMemberPages(ctx, group, user)
 	}
 	if err != nil {
 		resp.Diagnostics.AddError("Unable to create group member", err.Error())

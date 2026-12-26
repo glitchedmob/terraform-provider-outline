@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -84,11 +85,19 @@ func (m *userLookupModel) setUser(user *client.User) {
 	m.ID, m.Email, m.Name, m.Role, m.Suspended = u.ID, u.Email, u.Name, u.Role, u.Suspended
 }
 
-func (a *apiClient) requireUserAdmin(ctx context.Context) (*client.User, error) {
-	return a.requireIAMAdmin(ctx, "outline_user")
+func (a *apiClient) requireUserAdmin(ctx context.Context) (*client.Auth, error) {
+	return a.requireAdminAuth(ctx, "outline_user")
 }
 
 func (a *apiClient) requireIAMAdmin(ctx context.Context, resourceName string) (*client.User, error) {
+	auth, err := a.requireAdminAuth(ctx, resourceName)
+	if err != nil {
+		return nil, err
+	}
+	return auth.User, nil
+}
+
+func (a *apiClient) requireAdminAuth(ctx context.Context, resourceName string) (*client.Auth, error) {
 	response, err := a.AuthInfoWithResponse(ctx)
 	if response == nil {
 		return nil, a.checkResponse("auth.info", nil, nil, err)
@@ -110,7 +119,60 @@ func (a *apiClient) requireIAMAdmin(ctx context.Context, resourceName string) (*
 	if *user.Role != client.UserRoleAdmin || *user.IsSuspended {
 		return nil, fmt.Errorf("%s requires an active admin-owned API key", resourceName)
 	}
-	return user, nil
+	return response.JSON200.Data, nil
+}
+
+func (a *apiClient) checkGuestRole(ctx context.Context, team *client.Team, plan userModel, current *client.User) error {
+	if client.UserRole(plan.Role.ValueString()) != client.UserRoleGuest || (current != nil && *current.Role == client.UserRoleGuest) {
+		return nil
+	}
+	if team == nil || team.Entitlements == nil {
+		return errors.New("auth.info: cannot verify the guests entitlement; check the workspace plan and API access before assigning the guest role")
+	}
+	if !slices.Contains(*team.Entitlements, client.Guests) {
+		return errors.New("the guest role requires the guests entitlement, which Outline Community does not include. Choose a different role or enable guests on a licensed workspace")
+	}
+	if team.AllowedDomains == nil {
+		return errors.New("auth.info: cannot verify workspace domains before assigning the guest role")
+	}
+	_, domain, _ := strings.Cut(normalizeUserEmail(plan.Email.ValueString()), "@")
+	for _, allowed := range *team.AllowedDomains {
+		if strings.EqualFold(allowed, domain) {
+			return errors.New("guests cannot use an email on a workspace domain. Use an external email or choose a different role")
+		}
+	}
+	if current == nil {
+		return nil
+	}
+
+	return a.requireNoGuestGroups(ctx, *current.Id)
+}
+
+// users.update_role deletes every group membership when assigning guest.
+// groups.list filters by userId even for suspended users, unlike the avatar preview.
+func (a *apiClient) requireNoGuestGroups(ctx context.Context, user uuid.UUID) error {
+	limit, offset := 1, 0
+	r, err := a.GroupsListWithResponse(ctx, client.GroupsListJSONRequestBody{UserId: &user, Limit: &limit, Offset: &offset})
+	if r == nil {
+		return a.checkResponse("groups.list", nil, nil, err)
+	}
+	if err = a.checkResponse("groups.list", r.HTTPResponse, r.Body, err); err != nil {
+		return fmt.Errorf("cannot verify group memberships before assigning the guest role: %w", err)
+	}
+	page := r.JSON200
+	if page == nil || page.Data == nil || page.Data.Groups == nil {
+		return errors.New("groups.list: missing groups; cannot verify group memberships before assigning the guest role")
+	}
+	if err = checkEnvelope("groups.list", page.Ok, page.Status); err != nil {
+		return err
+	}
+	if _, _, err = nextOffset(page.Pagination, offset, len(*page.Data.Groups)); err != nil {
+		return fmt.Errorf("groups.list: %w", err)
+	}
+	if len(*page.Data.Groups) != 0 {
+		return errors.New("refusing to change the role to guest because Outline would remove all group memberships. Remove the user's group memberships in a separate apply or at their source, then retry")
+	}
+	return nil
 }
 
 func protectUserOwner(actor *client.User, id uuid.UUID, email string) error {
@@ -127,7 +189,7 @@ func (a *apiClient) readUser(ctx context.Context, id uuid.UUID) (*client.User, e
 	}
 	requestErr := err
 	if err = a.checkResponse("users.info", response.HTTPResponse, response.Body, err); err != nil {
-		// Verified independently for users in v1.10.1: a nil User is authorized
+		// Verified independently for users in v1.14.1: a nil User is authorized
 		// before presentation, returning 403 authorization_error, not 404.
 		// A proxy/route 404 is not a missing-user contract either. Require a
 		// complete admin-visible filter=all list for either absence candidate.
@@ -310,13 +372,17 @@ func (a *apiClient) updateUser(ctx context.Context, current *client.User, plan u
 	// Refusal must precede compensation too: a rejected operation must not write.
 	if *current.IsSuspended && *current.Role != role && plan.Suspended.ValueBool() &&
 		(plan.AllowTemporaryActivationForRoleChange.IsNull() || plan.AllowTemporaryActivationForRoleChange.IsUnknown() || !plan.AllowTemporaryActivationForRoleChange.ValueBool()) {
-		return user, errors.New("refusing to temporarily activate a suspended account to change its role while suspended = true: Outline 1.10.1 cannot change the role while keeping the account continuously suspended. Keep the current role, or explicitly set allow_temporary_activation_for_role_change = true to accept restored access during the change and the risk of failed resuspension. Set suspended = false only if you intend to reactivate the account")
+		return user, errors.New("refusing to temporarily activate a suspended account to change its role while suspended = true: Outline 1.14.1 cannot change the role while keeping the account continuously suspended. Keep the current role, or explicitly set allow_temporary_activation_for_role_change = true to accept restored access during the change and the risk of failed resuspension. Set suspended = false only if you intend to reactivate the account")
 	}
 	// Install compensation before activation. A failed response does not prove
 	// that a write failed to commit. Desired suspension also applies to users
 	// that were initially active, including newly invited guests.
 	defer func() {
-		if err != nil && plan.Suspended.ValueBool() {
+		unconfirmedGuest := *current.IsSuspended && role == client.UserRoleGuest && *user.Role != role
+		if err != nil && unconfirmedGuest {
+			err = fmt.Errorf("%w; guest access was not confirmed after activation, so the provider attempted to restore suspension to prevent access under the previous role", err)
+		}
+		if err != nil && (plan.Suspended.ValueBool() || unconfirmedGuest) {
 			user, err = a.recoverUserSuspension(ctx, user, err)
 		}
 	}()

@@ -11,7 +11,7 @@ Manages an Outline workspace account by UUID. Outline assigns the computed `id` 
 
 Destroy suspends the account by default, retains its memberships and content, and removes it from Terraform state. Creating another resource with the same email will fail. Import the retained account's UUID instead.
 
-Use an unrestricted API key owned by an active admin. The provider checks the caller before modifying an account and refuses to modify the API-key owner's account. Use a different admin's key to manage that user. The resource targets Outline 1.10.1 only.
+Use an unrestricted API key owned by an active admin. The provider checks the caller before modifying an account and refuses to modify the API-key owner's account. Use a different admin's key to manage that user. The resource targets Outline 1.14.1 only.
 
 For provisioning accounts that sign in through OIDC, see the [OIDC guide](https://registry.terraform.io/providers/glitchedmob/outline/latest/docs/guides/oidc).
 
@@ -35,7 +35,7 @@ resource "outline_user" "alice" {
 
 `name` is optional and computed, with no default. Creation uses `Pending user` as the invitation name when you omit it. This avoids treating an email containing `www.` as a URL, which Outline rejects in display names. Configured names must contain 1 to 255 Unicode code points and must not contain a URL. After creation, omission leaves the display name unmanaged and reports its current value. OIDC sign-in can change the name. If you configure `name`, Terraform reapplies that value after such a change.
 
-`role` is optional and computed, with a default of `member`. Valid values are `admin`, `member`, `viewer`, and `guest`. Removing it from configuration restores `member` on the next apply. All four API roles are tested against Outline 1.10.1, but server edition, licensing, API-key scopes, and policies can reject a role change. The provider reports those errors.
+`role` is optional and computed, with a default of `member`. Valid values are `admin`, `member`, `viewer`, and `guest`. Removing it from configuration restores `member` on the next apply.
 
 `suppress_email` is optional and computed, with a default of `true`. It only controls the invitation sent during creation. Changing it on an existing resource does not send or resend an email.
 
@@ -47,9 +47,9 @@ resource "outline_user" "alice" {
 
 Creation checks every page of the admin-visible user list, including pending and suspended accounts. It also checks the invitation response for `unsent` invitations to catch an account created between the lookup and invitation. Create never adopts or modifies an existing account. Import its UUID instead.
 
-Outline 1.10.1 converts a guest invitation to a member invitation. The provider reads the stored account after inviting it and reconciles the requested role, name if configured, and explicit final suspension state.
+Outline Community does not include the `guests` entitlement. On an entitled workspace, use an email outside the workspace domains. Outline invites guests directly. Guests cannot join groups. Changing a user to `guest` would remove all their group memberships, so the provider refuses the change while any remain. Remove memberships in a separate apply and avoid concurrent changes.
 
-Outline 1.10.1 cannot change a suspended account's role while keeping it continuously suspended. With `suspended = true`, the provider refuses that change before any modifying request unless `allow_temporary_activation_for_role_change = true`. Keep the current role for offboarding, including after import. An unchanged role or name-only update does not activate the account. An explicit `suspended = false` intentionally reactivates it and does not require this option.
+Outline 1.14.1 cannot change a suspended account's role while keeping it continuously suspended. With `suspended = true`, the provider refuses that change before any modifying request unless `allow_temporary_activation_for_role_change = true`. Keep the current role for offboarding, including after import. An unchanged role or name-only update does not activate the account. An explicit `suspended = false` intentionally reactivates it and does not require this option.
 
 Opting in activates the account, changes its role and configured name, then suspends it again. Existing sessions can regain access during that interval, including the old privileges before demotion. The endpoints use separate transactions. Best-effort suspension after a write failure cannot undo access, and process death or failed cleanup can leave the account active. Inspect the account after any error.
 
@@ -57,13 +57,13 @@ Once Outline returns a newly created account's matching UUID, the provider retai
 
 For `suspended = true`, malformed invitation metadata also triggers best-effort suspension. The provider first verifies the new UUID and expected email through a separate read, refuses preexisting UUIDs and the API-key owner, and bounds cleanup independently of request cancellation. Failed-create state records observed suspension, not the desired plan. A failed cleanup retains the UUID and reports the failure; an unverified suspension status is null until refresh or reconciliation confirms it.
 
-Refresh removes an account from state only after verifying absence. In Outline 1.10.1, a missing `users.info` target returns `403 authorization_error`. The provider independently verifies an active admin and checks the complete `filter = all` user list, including suspended accounts, before treating that response as absence. A bare 403, a listed UUID, failed verification, or malformed pagination remains an error and retains state. An unexpected `users.info` 404 also requires the complete list check, since a missing route or proxy response does not prove the account was deleted.
+Refresh removes an account from state only after verifying absence. In Outline 1.14.1, a missing `users.info` target returns `403 authorization_error`. The provider independently verifies an active admin and checks the complete `filter = all` user list, including suspended accounts, before treating that response as absence. A bare 403, a listed UUID, failed verification, or malformed pagination remains an error and retains state. An unexpected `users.info` 404 also requires the complete list check, since a missing route or proxy response does not prove the account was deleted.
 
 ## Destroy behavior
 
 With `delete_permanently = false`, destroy suspends the account, retains the user, memberships, and content in Outline, and removes the resource from Terraform state. To manage it again, import the UUID and set `suspended` explicitly in configuration. Recreating the same email does not reactivate or adopt the retained account.
 
-With `delete_permanently = true`, destroy calls `users.delete`. This is irreversible through the provider. Outline 1.10.1 anonymizes and soft-deletes the user; this is not a guarantee of a full database purge or erasure of retained content. It does not delete the user's documents. Apply the opt-in while the resource is still in configuration, then review the destroy plan. Removing the resource block first uses the last value stored in state.
+With `delete_permanently = true`, destroy calls `users.delete`. This is irreversible through the provider. Outline 1.14.1 anonymizes and soft-deletes the user; this is not a guarantee of a full database purge or erasure of retained content. It does not delete the user's documents. Apply the opt-in while the resource is still in configuration, then review the destroy plan. Removing the resource block first uses the last value stored in state.
 
 Email replacement also uses the old resource's destroy policy. The default leaves the old account suspended and creates a different account for the new email. Memberships and content do not transfer. `create_before_destroy` cannot work around an existing-email conflict.
 
@@ -80,7 +80,7 @@ Email replacement also uses the old resource's destroy policy. The default leave
 - `allow_temporary_activation_for_role_change` (Boolean) Explicitly allow temporary activation to change a currently suspended account's role when suspended is true. Defaults to false, which refuses before any write. Opting in can restore access through existing sessions; best-effort resuspension cannot undo access or guarantee recovery after failure. Not required for intended reactivation with suspended false or an unchanged role. Changing this option alone does not modify the account.
 - `delete_permanently` (Boolean) Opt in to users.delete on destruction. Defaults to false, which only suspends and retains the account and memberships. Deletion is irreversible through this provider; Outline may retain anonymized soft-deleted database rows. Does not delete documents or guarantee erasure of retained content. Never deletes the API-key owner.
 - `name` (String) Optional managed display name, 1 to 255 Unicode code points, without URLs. On creation, omission uses Pending user. After creation, omission stops name management. IdP sign-in can change the name; a configured name is restored on apply.
-- `role` (String) Workspace role: admin, member, viewer, or guest. Defaults to member. Server edition, licensing, key scopes, and policies can reject role changes. Guest invitations are reconciled with a follow-up role update.
+- `role` (String) Workspace role: admin, member, viewer, or guest. Defaults to member. Guests require the `guests` entitlement and an email outside the workspace domains. Community does not include this entitlement. Outline invites guests directly. Changing an existing account to guest would remove all group memberships, so remove them first in a separate apply. Avoid concurrent membership changes.
 - `suppress_email` (Boolean) Suppress the invitation email. Defaults to true for OIDC provisioning without SMTP. Used only when creating the account; changing it does not send or resend an invitation.
 
 ### Read-Only

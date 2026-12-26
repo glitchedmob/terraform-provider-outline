@@ -44,9 +44,6 @@ func newAcceptanceAPIWithOverrides(t *testing.T, overrides ...string) *acceptanc
 	if os.Getenv("TF_ACC") != "1" {
 		t.Skip("set TF_ACC=1 to start a disposable Outline acceptance stack")
 	}
-	// Do not use ambient credentials, including credentials inherited by Terraform.
-	t.Setenv("OUTLINE_API_KEY", "")
-	t.Setenv("OUTLINE_BASE_URL", "")
 	baseURL, key, container := startAcceptanceStack(t, overrides...)
 	return acceptanceAPIWithCredentials(t, baseURL, key, container)
 }

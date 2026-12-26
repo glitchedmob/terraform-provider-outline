@@ -36,8 +36,8 @@ func TestProtocol6Schema(t *testing.T) {
 			t.Fatalf("missing %s protocol registration", name)
 		}
 	}
-	if len(response.Provider.Block.Attributes) != 4 {
-		t.Fatal("expected four protocol provider attributes")
+	if len(response.Provider.Block.Attributes) != 5 {
+		t.Fatal("expected five protocol provider attributes")
 	}
 	for _, attribute := range response.Provider.Block.Attributes {
 		if !attribute.Optional || attribute.Required || attribute.Computed || attribute.Description == "" {
@@ -57,9 +57,15 @@ func TestProtocol6ValidateProviderConfig(t *testing.T) {
 	t.Parallel()
 	for name, test := range map[string]struct {
 		timeout   any
+		team      any
 		wantError bool
 	}{
 		"null uses default": {},
+		"team":              {team: groupTestID},
+		"unknown team":      {team: tftypes.UnknownValue},
+		"empty team":        {team: "", wantError: true},
+		"zero team":         {team: "00000000-0000-0000-0000-000000000000", wantError: true},
+		"noncanonical team": {team: "A32c2ee6-fbde-4654-841b-0eabdc71b812", wantError: true},
 		"positive":          {timeout: 5},
 		"maximum":           {timeout: maxTimeoutSeconds},
 		"unknown":           {timeout: tftypes.UnknownValue},
@@ -71,7 +77,7 @@ func TestProtocol6ValidateProviderConfig(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			server := providerserver.NewProtocol6(New("test")())()
-			config := testProtocolConfig(t, map[string]any{"timeout_seconds": test.timeout})
+			config := testProtocolConfig(t, map[string]any{"timeout_seconds": test.timeout, "expected_team_id": test.team})
 			response, err := server.ValidateProviderConfig(t.Context(), &tfprotov6.ValidateProviderConfigRequest{Config: config})
 			if err != nil {
 				t.Fatal(err)
@@ -84,8 +90,6 @@ func TestProtocol6ValidateProviderConfig(t *testing.T) {
 }
 
 func TestProtocol6ConfigureProvider(t *testing.T) {
-	t.Setenv("OUTLINE_API_KEY", "")
-	t.Setenv("OUTLINE_BASE_URL", "")
 	var requests atomic.Int32
 	fixture := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		requests.Add(1)
@@ -101,7 +105,7 @@ func TestProtocol6ConfigureProvider(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			server := providerserver.NewProtocol6(New("test")())()
-			config := testProtocolConfig(t, map[string]any{"base_url": fixture.URL + "/api", "api_key": test.key})
+			config := testProtocolConfig(t, map[string]any{"base_url": fixture.URL + "/api", "api_key": test.key, "expected_team_id": groupTestID})
 			response, err := server.ConfigureProvider(t.Context(), &tfprotov6.ConfigureProviderRequest{
 				Config: config, TerraformVersion: "1.14.7",
 			})

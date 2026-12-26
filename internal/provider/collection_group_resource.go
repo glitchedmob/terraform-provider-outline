@@ -31,7 +31,7 @@ func (r *collectionGroupResource) Metadata(_ context.Context, req resource.Metad
 
 func (r *collectionGroupResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "Manages one explicit collection/group access grant, not effective or inherited access. Requires an active admin-owned API key. Existing pairs require import. Externally linked and synchronized groups are supported because this resource does not change their names or user memberships. Archived collections are refused. Tested with Outline 1.10.1.",
+		MarkdownDescription: "Manages one explicit collection/group access grant, not effective or inherited access. Requires an active admin-owned API key. Existing pairs require import. Externally linked and synchronized groups are supported because this resource does not change their names or user memberships. Archived collections are refused. Tested with Outline 1.14.1.",
 		Attributes: map[string]schema.Attribute{
 			"id":            schema.StringAttribute{Computed: true, MarkdownDescription: "Stable composite `collection_id/group_id`, separated by exactly one slash. This is the import ID, not the grant row's API UUID."},
 			"collection_id": schema.StringAttribute{Required: true, MarkdownDescription: "Canonical lowercase, nonzero collection UUID. Changing it replaces this grant.", Validators: groupIDValidators(), PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()}},

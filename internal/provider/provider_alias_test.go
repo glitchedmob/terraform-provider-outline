@@ -21,13 +21,14 @@ func TestProviderConfigureClientIsolation(t *testing.T) {
 		name     string
 		key      string
 		apiPath  string
+		teamID   string
 		server   *httptest.Server
 		api      *apiClient
 		requests atomic.Int32
 	}
 	fixtures := []*configuredProvider{
-		{name: "primary", key: "fake-primary-key", apiPath: "/primary/api"},
-		{name: "alias", key: "fake-alias-key", apiPath: "/alias/api"},
+		{name: "primary", key: "fake-primary-key", apiPath: "/primary/api", teamID: groupTestID},
+		{name: "alias", key: "fake-alias-key", apiPath: "/alias/api", teamID: groupTestOtherID},
 	}
 	factory := New("test")
 	for _, fixture := range fixtures {
@@ -43,7 +44,7 @@ func TestProviderConfigureClientIsolation(t *testing.T) {
 			writer.Header().Set("X-Test-Origin", fixture.name)
 			switch request.URL.Path {
 			case fixture.apiPath + "/auth.info":
-				_, _ = writer.Write([]byte(`{"ok":true,"status":200,"data":{"user":{"name":"Test User"}}}`))
+				_, _ = writer.Write([]byte(`{"ok":true,"status":200,"data":{"user":{"name":"Test User"},"team":{"id":"` + fixture.teamID + `"}}}`))
 			case fixture.apiPath + "/groups.list":
 				if request.Header.Get("Content-Type") != "application/json" {
 					t.Errorf("%s generated groups.list request must use JSON", fixture.name)
@@ -60,7 +61,7 @@ func TestProviderConfigureClientIsolation(t *testing.T) {
 		p := factory()
 		var response provider.ConfigureResponse
 		p.Configure(t.Context(), provider.ConfigureRequest{Config: testProviderConfig(t, p, map[string]any{
-			"base_url": fixture.server.URL + fixture.apiPath, "api_key": fixture.key, "timeout_seconds": 5,
+			"base_url": fixture.server.URL + fixture.apiPath, "api_key": fixture.key, "timeout_seconds": 5, "expected_team_id": fixture.teamID,
 		})}, &response)
 		if response.Diagnostics.HasError() {
 			t.Fatalf("configure %s: %v", fixture.name, response.Diagnostics)

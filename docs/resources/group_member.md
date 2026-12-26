@@ -9,7 +9,7 @@ description: |-
 
 Manages one user's membership and group permission in a manually maintained Outline group. It does not create or delete the group or user, change the user's workspace role, or manage collection access. Destroy removes only this group/user pair, not other memberships.
 
-Use an unrestricted API key owned by an active workspace admin. The provider verifies the caller for every operation, including refresh and import. The resource targets Outline 1.10.1 only.
+Use an unrestricted API key owned by an active workspace admin. The provider verifies the caller for every operation, including refresh and import. The resource targets Outline 1.14.1 only.
 
 Groups linked through `externalId` or synchronized from an external identity provider cannot be managed or imported with this resource. The provider checks the group before reads and mutations and refuses externally linked or synchronized groups.
 
@@ -30,13 +30,13 @@ Replace the UUIDs with the existing group's and user's IDs. You can also referen
 
 `permission` is optional and computed, with a default of `member`. Valid values are `member` and `admin`. Omitting it or removing it from configuration reconciles the membership to `member` on the next apply. Omission does not leave the permission unmanaged, including after importing an admin membership. Configure `permission = "admin"` to retain that permission.
 
-The API-key owner's own membership is supported. Outline 1.10.1 treats an active workspace admin as a group admin regardless of their stored group permission. Changing or removing this membership does not change their workspace role. The pinned release has no last-group-admin or group-owner protection for these operations; the provider does not impose one. Review permission changes and removals before applying.
+The API-key owner's own membership is supported. Outline 1.14.1 treats an active workspace admin as a group admin regardless of their stored group permission. Changing or removing this membership does not change their workspace role. The pinned release has no last-group-admin or group-owner protection for these operations; the provider does not impose one. Review permission changes and removals before applying. Guests cannot join groups. Grant a guest access to a specific collection with `outline_collection_user` instead.
 
 ## Creation and updates
 
 Create checks the parents and every page of the group's memberships before writing. If the pair already exists, creation fails and requires import. It then calls `groups.add_user` with the intended permission explicitly. Permission changes use `groups.update_user`, also with an explicit permission. Destroy uses `groups.remove_user` for only the configured group/user pair.
 
-Outline 1.10.1 implements `groups.add_user` as an upsert. Another writer can add the same pair after the preflight and before the write, and the provider's call can overwrite that writer's permission. The API has no atomic create-only operation to prevent this race. Coordinate writers for each pair, including other Terraform states and manual changes. Do not manage the same pair with multiple resources.
+Outline 1.14.1 implements `groups.add_user` as an upsert. Another writer can add the same pair after the preflight and before the write, and the provider's call can overwrite that writer's permission. The API has no atomic create-only operation to prevent this race. Coordinate writers for each pair, including other Terraform states and manual changes. Do not manage the same pair with multiple resources.
 
 Create, update, delete, import discovery, and post-removal verification use the complete unfiltered `groups.memberships` response, never the group list's membership preview. Refresh first queries the freshly read user's name as a literal substring and accepts only an exact user UUID match after every filtered page validates. A valid filtered miss falls back to the complete unfiltered list before declaring absence. Blank or unusable names go directly to that full list. No permission filter is used, so refresh observes permission drift.
 
@@ -63,7 +63,7 @@ Use your resource's address. Do not accept replacement blindly, since it removes
 ### Required
 
 - `group_id` (String) Canonical lowercase, nonzero group UUID. Changing it replaces this membership.
-- `user_id` (String) Canonical lowercase, nonzero user UUID. The user must already exist in the workspace. Pending invitations need no password, SMTP, or first sign-in. Changing it replaces this membership.
+- `user_id` (String) Canonical lowercase, nonzero user UUID. The user must already exist in the workspace. Guests cannot join groups. Pending invitations need no password, SMTP, or first sign-in. Changing it replaces this membership.
 
 ### Optional
 

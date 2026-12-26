@@ -8,7 +8,9 @@ description: |-
 
 Import adds an existing object to Terraform state. It does not create the object or make omitted configuration values unmanaged. Match the configuration to the existing object and review the next plan before applying. Example UUIDs are placeholders.
 
-Use an unrestricted Outline API key owned by an active workspace admin. Set `OUTLINE_API_KEY` and, for a self-hosted instance, `OUTLINE_BASE_URL` including `/api`. Keep credentials and state backups out of version control. These contracts target Outline 1.10.1 only. With provider aliases, import uses the provider configured on the target resource block. Keep its IDs in that instance; see the [multiple-instance guide](https://registry.terraform.io/providers/glitchedmob/outline/latest/docs/guides/multiple-instances).
+Use an unrestricted Outline API key owned by an active workspace admin. Set `OUTLINE_API_KEY` and, for a self-hosted instance, `OUTLINE_BASE_URL` including `/api`. Keep credentials and state backups out of version control. These contracts target Outline 1.14.1 only. With provider aliases, import uses the provider configured on the target resource block. Keep its IDs in that instance; see the [multiple-instance guide](https://registry.terraform.io/providers/glitchedmob/outline/latest/docs/guides/multiple-instances).
+
+Set `expected_team_id` or export `OUTLINE_TEAM_ID` before managing IAM. Use the workspace UUID from `auth.info` (`data.team.id`) obtained with a trusted key, and keep it fixed when rotating credentials. The provider checks the team before accessing resources or data sources. A missing or mismatched team stops the operation. Without this optional check, a valid key for another workspace can make existing resources look deleted and lead Terraform to plan replacements.
 
 All six resources support import. The three data sources read existing users, groups, and collections without adopting them. Documents, document grants, and API keys are not managed.
 
@@ -76,7 +78,9 @@ Import each object, membership, or grant into only one resource address and one 
 
 Outline unavoidably creates a direct collection-admin grant for the collection creator. A new `outline_collection_user` never silently adopts that grant. It also refuses to manage the API-key owner's own direct grant during create, read, import, update, and delete, to prevent dropping or demoting the caller's stored collection control.
 
-If you intend to manage the creator's pair, use an unrestricted key owned by a different active workspace admin. Configure the existing collection UUID, creator UUID, and `permission = "admin"`, then import `collection_id/user_id`. Import does not change the grant. Review the plan before any permission change; the server can refuse removal or downgrade of the last stored collection-admin grant across direct user and group grants.
+A collection owner's direct grant cannot be managed, even with a different key. Outline removes ownership when the grant is downgraded or deleted. The provider checks `ownerIds` on every operation, including refresh and import. To keep ownership, remove the grant from configuration and run `terraform state rm ADDRESS` if it is tracked. To manage the grant instead, change ownership in Outline first.
+
+If the creator is not a collection owner and you intend to manage the pair, use an unrestricted key owned by a different active workspace admin. Configure the existing collection UUID, creator UUID, and `permission = "admin"`, then import `collection_id/user_id`. Import does not change the grant. Review the plan before any permission change; the server can refuse removal or downgrade of the last stored collection-admin grant across direct user and group grants.
 
 If a failed create retained a trusted pair ID and the grant exists, fix the error and untaint that resource to reconcile in place. Import the existing pair if state was lost. A retained pair ID does not prove the write committed. See the [direct-grant recovery instructions](https://registry.terraform.io/providers/glitchedmob/outline/latest/docs/resources/collection_user#failed-create-recovery) before accepting replacement.
 
