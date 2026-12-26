@@ -8,8 +8,8 @@ const { Team, User, ApiKey, Collection, Document, UserMembership, GroupMembershi
 
 async function fixture() {
   const [action, collectionId] = process.argv.slice(2);
-  if (version !== "1.10.1" || !["seed", "deleted", "workspace", "archive", "restore"].includes(action)) {
-    throw new Error("Collection fixture requires Outline 1.10.1 and a known fixture action");
+  if (version !== "1.14.1" || !["seed", "deleted", "workspace", "archive", "restore"].includes(action)) {
+    throw new Error("Collection fixture requires Outline 1.14.1 and a known fixture action");
   }
   if (["archive", "restore"].includes(action) &&
       (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(collectionId || "") ||

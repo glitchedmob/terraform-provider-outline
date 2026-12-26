@@ -41,7 +41,7 @@ func (a *acceptanceAPI) acceptanceGroupAbsent(id string) error {
 	if err != nil {
 		return err
 	}
-	// Outline 1.10.1 authorizes before reporting absence, so deleted IDs return
+	// Outline 1.14.1 authorizes before reporting absence, so deleted IDs return
 	// authorization_error. Neither 403 nor 404 alone proves this fixture is absent.
 	missing := response.StatusCode() == http.StatusNotFound && response.JSON404 != nil
 	forbidden := response.StatusCode() == http.StatusForbidden && response.JSON403 != nil &&
@@ -299,7 +299,7 @@ func TestAccGroupDataSourceLookups(t *testing.T) {
 	}
 	// The oldest exact match follows a full page of substring-only matches.
 	// Normal groups are created through the API. Only the duplicate below needs
-	// an ORM fixture because Outline 1.10.1 rejects duplicate names.
+	// an ORM fixture because Outline 1.14.1 rejects duplicate names.
 	for i := 0; i < 101; i++ {
 		if _, err := api.acceptanceCreateGroup(fmt.Sprintf("%s extra %03d", name, i)); err != nil {
 			t.Fatal(err)

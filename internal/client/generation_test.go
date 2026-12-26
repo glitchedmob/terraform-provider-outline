@@ -20,8 +20,8 @@ func TestUpstreamSpecificationUnmodified(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Raw spec3.json at outline/openapi commit 40f51b75efad84e3e860af3e1c8b5a58fd74bb48.
-	const expected = "71c211078aff5b950df1b478aed628a242df26fe94c3b5f055fef9b1d46f2731"
+	// Raw spec3.json at outline/openapi commit 3f9deba1dfb248a74e8392c7b468809f75dc8e7c.
+	const expected = "1c9f084a3b6ae7a08d8bb3094be4dac3dc35ec2f6111a2aec3cdb3c69d6abd71"
 	if got := fmt.Sprintf("%x", sha256.Sum256(data)); got != expected {
 		t.Fatalf("upstream source changed: got %s, want %s; update the pin and provenance deliberately", got, expected)
 	}

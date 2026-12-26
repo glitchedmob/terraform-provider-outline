@@ -27,6 +27,7 @@ const collectionTestOtherID = groupTestOtherID
 func collectionTestCollection() *client.Collection {
 	return &client.Collection{
 		Id: groupTestPointer(uuid.MustParse(collectionTestID)), Name: groupTestPointer("Engineering"),
+		OwnerIds:    &[]uuid.UUID{},
 		Description: nullable.NewNullableWithValue(""), Permission: nullable.NewNullNullable[client.Permission](),
 		Sharing: groupTestPointer(false), ArchivedAt: nullable.NewNullNullable[time.Time](), DeletedAt: nullable.NewNullNullable[time.Time](),
 	}

@@ -54,8 +54,7 @@ func (m collectionUserModel) pair() (collection, user uuid.UUID, err error) {
 
 // Both grant endpoints use presentUser without includeDetails. Do not require
 // email here or weaken validateUser's stricter parent/account-read contract.
-// Suspended, guest, viewer, and pending targets are valid in v1.10.1: the
-// handler authorizes same-team user read, not activation or a role change.
+// The handler authorizes same-team user read, not activation or a role change.
 func validateCollectionGrantUser(user *client.User, id uuid.UUID) error {
 	if user == nil || user.Id == nil || user.Name == nil || user.Role == nil || !user.Role.Valid() || user.IsSuspended == nil {
 		return errors.New("malformed collection grant user: missing ID, name, valid role, or isSuspended")
@@ -167,6 +166,26 @@ func (a *apiClient) readCollectionUserQueryPages(ctx context.Context, collection
 	}
 }
 
+// Outline removes ownership when add_user lowers an owner's permission or
+// remove_user deletes the grant. Only ownerIds identifies these owners;
+// ownerId belongs to personal collections.
+func checkCollectionUserOwnership(collection *client.Collection, user uuid.UUID) error {
+	if collection.OwnerIds == nil || len(*collection.OwnerIds) > 5 {
+		return errors.New("collections.info: cannot verify collection ownership; expected ownerIds with up to five user IDs from Outline 1.14.1")
+	}
+	owners := make(map[uuid.UUID]bool, len(*collection.OwnerIds))
+	for _, id := range *collection.OwnerIds {
+		if id == uuid.Nil || owners[id] {
+			return errors.New("collections.info: cannot verify collection ownership; ownerIds must contain distinct, nonzero user IDs")
+		}
+		owners[id] = true
+	}
+	if owners[user] {
+		return errors.New("refusing to manage a collection owner's direct grant: lowering or removing it would revoke ownership. Remove the resource from configuration and use terraform state rm if it is already in state, or change ownership in Outline first")
+	}
+	return nil
+}
+
 func (a *apiClient) observeCollectionUser(ctx context.Context, collection, user uuid.UUID) (*client.Membership, error) {
 	return a.observeCollectionUserWithRefresh(ctx, collection, user, false)
 }
@@ -182,16 +201,17 @@ func (a *apiClient) observeCollectionUserWithRefresh(ctx context.Context, collec
 	if err != nil {
 		return nil, err
 	}
-	// Refuse read/import as well as mutations. Importing an owner's creator
-	// grant would otherwise authorize a later demotion or delete via state.
 	if *actor.Id == user {
 		return nil, errors.New("refusing to manage the API-key owner's own direct collection grant; use a different admin key to manage this user's grants")
 	}
 	parent, err := a.readCollection(ctx, collection)
-	if err == nil {
-		err = activeCollectionGrantTarget(parent)
-	}
 	if err != nil {
+		return nil, err
+	}
+	if err := activeCollectionGrantTarget(parent); err != nil {
+		return nil, err
+	}
+	if err := checkCollectionUserOwnership(parent, user); err != nil {
 		return nil, err
 	}
 	target, err := a.readUser(ctx, user)
@@ -210,7 +230,7 @@ func (a *apiClient) observeCollectionUserWithRefresh(ctx context.Context, collec
 	return a.readCollectionUserPages(ctx, collection, user)
 }
 
-// v1.10.1 add_user is an upsert, not an atomic create-only operation. Always
+// v1.14.1 add_user is an upsert, not an atomic create-only operation. Always
 // supply permission: omission falls back to the target's role-based default.
 func (a *apiClient) writeCollectionUser(ctx context.Context, collection, user uuid.UUID, permission client.Permission) (*client.Membership, error) {
 	if !permission.Valid() {

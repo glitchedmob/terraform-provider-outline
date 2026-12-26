@@ -8,8 +8,8 @@ const { Team, User, UserAuthentication } = require("./build/server/models");
 
 async function inspect() {
   await sequelize.authenticate();
-  if (version !== "1.10.1" || (await Team.count()) !== 1 || process.env.OIDC_CLIENT_ID !== "outline-acceptance") {
-    throw new Error("Expected the disposable Outline 1.10.1 OIDC workspace");
+  if (version !== "1.14.1" || (await Team.count()) !== 1 || process.env.OIDC_CLIENT_ID !== "outline-acceptance") {
+    throw new Error("Expected the disposable Outline 1.14.1 OIDC workspace");
   }
   const user = await User.findByPk(process.argv[2]);
   const team = user && await Team.findByPk(user.teamId);

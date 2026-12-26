@@ -311,16 +311,23 @@ func TestCollectionRequiresActiveAdminBeforeRequests(t *testing.T) {
 
 func TestCollectionUnsupportedResourceAllowsLookup(t *testing.T) {
 	t.Parallel()
-	for _, archived := range []bool{false, true} {
+	for _, kind := range []string{"personal", "archived", "admin"} {
 		for _, operation := range []string{"create", "read", "update", "update preflight", "delete", "lookup ID"} {
-			t.Run(operation+"/archived="+types.BoolValue(archived).String(), func(t *testing.T) {
+			t.Run(operation+"/"+kind, func(t *testing.T) {
 				t.Parallel()
 				collection := collectionTestCollection()
 				contains := "admin default permission"
-				if archived {
+				switch kind {
+				case "personal":
+					collection.OwnerId = nullable.NewNullableWithValue(*collection.Id)
+					contains = "personal collections"
+					if err := activeCollectionGrantTarget(collection); err == nil || !strings.Contains(err.Error(), contains) {
+						t.Fatalf("expected personal collection grant refusal, got %v", err)
+					}
+				case "archived":
 					collection.ArchivedAt = nullable.NewNullableWithValue(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 					contains = "archived collections"
-				} else {
+				default:
 					collection.Permission = nullable.NewNullableWithValue(client.PermissionAdmin)
 				}
 				var calls []string

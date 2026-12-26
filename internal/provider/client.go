@@ -11,6 +11,7 @@ import (
 	"unicode"
 
 	"github.com/glitchedmob/terraform-provider-outline/internal/client"
+	"github.com/google/uuid"
 	"golang.org/x/time/rate"
 )
 
@@ -30,6 +31,10 @@ func newAPIClient(baseURL, apiKey string, timeoutSeconds int64, version string) 
 }
 
 func newAPIClientWithRateLimitWait(baseURL, apiKey string, timeoutSeconds, waitSeconds int64, version string) (*apiClient, error) {
+	return newConfiguredAPIClient(baseURL, apiKey, timeoutSeconds, waitSeconds, version, uuid.Nil)
+}
+
+func newConfiguredAPIClient(baseURL, apiKey string, timeoutSeconds, waitSeconds int64, version string, expectedTeam uuid.UUID) (*apiClient, error) {
 	parsedURL, err := url.Parse(baseURL)
 	if err != nil {
 		// Do not echo URLs that might contain credentials.
@@ -82,7 +87,15 @@ func newAPIClientWithRateLimitWait(baseURL, apiKey string, timeoutSeconds, waitS
 		now:     time.Now,
 		wait:    waitForRateLimit,
 	}
-	generated, err := client.NewClientWithResponses(baseURL, client.WithHTTPClient(rateLimits))
+	var doer client.HttpRequestDoer = rateLimits
+	if expectedTeam != uuid.Nil {
+		auth, err := client.NewAuthInfoRequest(baseURL + "/")
+		if err != nil {
+			return nil, errors.New("unable to construct Outline auth.info request")
+		}
+		doer = &teamGuard{next: rateLimits, auth: auth, expected: expectedTeam}
+	}
+	generated, err := client.NewClientWithResponses(baseURL, client.WithHTTPClient(doer))
 	if err != nil {
 		return nil, errors.New("unable to create Outline API client")
 	}

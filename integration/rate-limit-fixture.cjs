@@ -1,12 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
-// Disposable-stack quota setup only, never an HTTP response fixture.
-// Audited at Outline 4a5a616a21be800257dc11cef4263d0dd0412156:
-// server/middlewares/rateLimiter.ts consumes `${fullPath}:${identifier}`;
-// server/utils/RateLimiter.ts derives the credential identifier and Redis prefix.
-// The released rate-limiter-flexible 2.4.2 library's set() writes consumed points
-// with an expiry, and consume() increments that same bucket before rejecting.
-// Use those released helpers instead of guessing Redis keys or changing quotas.
+// Outline v1.14.1 consumes `${fullPath}:${identifier}` before route mutations.
+// rate-limiter-flexible 11.7.1 increments the same bucket that set() initializes,
+// even on rejection. See integration/README.md for the source audit.
 const { version } = require("./package.json");
 const limiterVersion = require("rate-limiter-flexible/package.json").version;
 const env = require("./build/server/env").default;
@@ -23,7 +19,7 @@ const routes = {
 };
 
 async function fixture() {
-  if (version !== "1.10.1" || limiterVersion !== "2.4.2" || !env.RATE_LIMITER_ENABLED ||
+  if (version !== "1.14.1" || limiterVersion !== "11.7.1" || !env.RATE_LIMITER_ENABLED ||
       env.RATE_LIMITER_MULTIPLIER !== 1 || env.RATE_LIMITER_REQUESTS !== 1000 ||
       env.RATE_LIMITER_DURATION_WINDOW !== 60 ||
       env.DATABASE_URL !== "postgres://outline:acceptance-test-password@postgres:5432/outline" ||
@@ -57,10 +53,12 @@ async function fixture() {
       throw new Error("Expected inspect, exhaust, or clear for an audited route");
     }
     const path = RateLimiter.normalizePath(`/api/${operation}`);
+    // Outline disables offline queuing on this client. Match server/main.ts.
+    await Redis.connectEphemeralClient();
     RateLimiter.setRateLimiter(path, {
       points: quota.points, duration: quota.seconds,
       keyPrefix: RateLimiter.RATE_LIMITER_REDIS_KEY_PREFIX,
-      storeClient: Redis.defaultClient,
+      storeClient: Redis.ephemeralClient,
     });
     const limiter = RateLimiter.getRateLimiter(path);
     // ApiKey.value is creation-only. ApiKey.generateSecret and crypto.hash
@@ -71,11 +69,15 @@ async function fixture() {
     if (action === "exhaust") {
       await limiter.set(bucket, quota.points, quota.seconds);
       const actual = await limiter.get(bucket);
-      if (!actual || actual.remainingPoints !== 0 || actual.msBeforeNext < (quota.seconds - 5) * 1000) {
+      if (!actual || actual.consumedPoints !== quota.points || actual.remainingPoints !== 0 ||
+          actual.msBeforeNext < (quota.seconds - 5) * 1000 || actual.msBeforeNext > quota.seconds * 1000) {
         throw new Error("Quota setup did not exhaust the released Redis bucket");
       }
     } else {
-      await limiter.delete(bucket);
+      const actual = await limiter.get(bucket);
+      if (!actual || actual.consumedPoints <= quota.points || !(await limiter.delete(bucket))) {
+        throw new Error("Expected the released middleware to have consumed the seeded credential bucket");
+      }
     }
   }
   const result = {

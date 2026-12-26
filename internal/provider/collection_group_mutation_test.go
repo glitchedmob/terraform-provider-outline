@@ -190,7 +190,7 @@ func TestCollectionGroupUpsertRejectsUnsafePermissionBeforeRequest(t *testing.T)
 }
 
 func cgUnitAbsentRemove() map[string]any {
-	return map[string]any{"ok": false, "status": 400, "error": "invalid_request", "message": "This Group is not a part of the collection"}
+	return map[string]any{"ok": false, "status": 400, "error": "invalid_request", "message": "This group is not a part of the collection"}
 }
 
 func TestCollectionGroupRemoveExactAbsenceNeedsCompleteConfirmation(t *testing.T) {
@@ -313,9 +313,9 @@ func TestCollectionGroupRemoveAmbiguousErrorsAndBadSuccessRetainState(t *testing
 				case "wrong message":
 					body["message"] = "Group not found"
 				case "case changed":
-					body["message"] = "This group is not a part of the collection"
+					body["message"] = "This Group is not a part of the collection"
 				case "extra whitespace":
-					body["message"] = "This Group is not a part of the collection "
+					body["message"] = "This group is not a part of the collection "
 				case "last manager":
 					body["message"] = "Cannot remove the last collection manager " + groupTestKey
 				case "403 absent body":

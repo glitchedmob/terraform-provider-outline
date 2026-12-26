@@ -622,7 +622,7 @@ func (a *acceptanceAPI) acceptanceGroupMemberSync(t *testing.T, groupID string, 
 			t.Logf("Outline group member fixture: %s", line)
 		}
 	}
-	if fixture.Version != "1.10.1" || fixture.GroupID != groupID || fixture.Synced != synced {
+	if fixture.Version != "1.14.1" || fixture.GroupID != groupID || fixture.Synced != synced {
 		return fmt.Errorf("Outline group member fixture did not confirm synchronization")
 	}
 	group, err := a.acceptanceGroup(groupID)
@@ -764,7 +764,7 @@ func TestAccGroupMemberAdminRequirementAndForbidden(t *testing.T) {
 		{Email: "membership-protected@example.invalid", Name: "Protected target", Role: client.UserRoleMember},
 		{Email: "membership-suspended@example.invalid", Name: "Suspended actor", Role: client.UserRoleAdmin},
 		{Email: "membership-unrelated@example.invalid", Name: "Unrelated member", Role: client.UserRoleMember},
-		{Email: "membership-guest@example.invalid", Name: "Guest actor", Role: client.UserRoleMember},
+		{Email: "membership-viewer@example.invalid", Name: "Viewer actor", Role: client.UserRoleViewer},
 	})
 	if err != nil || len(users) != 5 || users[0].Id == nil || users[1].Id == nil || users[2].Id == nil || users[3].Id == nil || users[4].Id == nil {
 		t.Fatalf("invite admin fixture: %v", err)
@@ -772,33 +772,7 @@ func TestAccGroupMemberAdminRequirementAndForbidden(t *testing.T) {
 	actor, user, suspended := users[0].Id.String(), users[1].Id.String(), users[2].Id.String()
 	key := api.acceptanceInspectUser(t, actor, "key").APIKey
 	suspendedKey := api.acceptanceInspectUser(t, suspended, "key").APIKey
-	// Guest invitations are stored as member in this release. Demotion to guest
-	// asynchronously revokes keys, so wait for revocation before creating the
-	// test-only guest key. Never demote the managed membership's key owner to guest.
-	guestID := users[4].Id.String()
-	revokedKey := api.acceptanceInspectUser(t, guestID, "key").APIKey
-	if err := api.acceptanceUserRole(guestID, client.UserRoleGuest); err != nil {
-		t.Fatal(err)
-	}
-	revoked, err := newAPIClient(api.baseURL, revokedKey, 30, "acceptance")
-	if err != nil {
-		t.Fatal(err)
-	}
-	deadline := time.Now().Add(30 * time.Second)
-	for {
-		r, err := revoked.AuthInfoWithResponse(t.Context())
-		if err != nil || r == nil {
-			t.Fatalf("guest key revocation probe: %v", err)
-		}
-		if r.StatusCode() == http.StatusUnauthorized && r.JSON401 != nil && r.JSON401.Error != nil && *r.JSON401.Error == "authentication_required" {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("guest demotion did not revoke the old key: HTTP %d", r.StatusCode())
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	guestKey := api.acceptanceInspectUser(t, guestID, "key").APIKey
+	viewerKey := api.acceptanceInspectUser(t, users[4].Id.String(), "key").APIKey
 	if err := api.acceptanceUserSuspended(suspended, true); err != nil {
 		t.Fatal(err)
 	}
@@ -876,18 +850,17 @@ func TestAccGroupMemberAdminRequirementAndForbidden(t *testing.T) {
 				}
 			}, Config: memberConfig, Check: api.checkAcceptanceGroupMember(acceptanceGroupMemberAddress)},
 			{PreConfig: func() {
-				guest, err := newAPIClient(api.baseURL, guestKey, 30, "acceptance")
+				viewer, err := newAPIClient(api.baseURL, viewerKey, 30, "acceptance")
 				if err != nil {
 					t.Fatal(err)
 				}
-				r, err := guest.GroupsInfoWithResponse(t.Context(), client.GroupsInfoJSONRequestBody{Id: uuid.MustParse(group)})
-				if err != nil || r == nil {
-					t.Fatalf("guest groups.info: %v", err)
+				r, err := viewer.GroupsUpdateUserWithResponse(t.Context(), client.GroupsUpdateUserJSONRequestBody{
+					Id: uuid.MustParse(group), UserId: uuid.MustParse(user), Permission: client.GroupPermissionAdmin,
+				})
+				if err != nil || r == nil || r.StatusCode() != http.StatusForbidden || r.JSON403 == nil || r.JSON403.Error == nil || *r.JSON403.Error != "authorization_error" {
+					t.Fatalf("expected a forbidden membership update for the viewer: %v", err)
 				}
-				if r.StatusCode() != http.StatusForbidden || r.JSON403 == nil || r.JSON403.Error == nil || *r.JSON403.Error != "authorization_error" {
-					t.Fatalf("existing group must be forbidden to a guest, not absent: HTTP %d: %s", r.StatusCode(), r.Body)
-				}
-			}, Config: withKey(guestKey, ""), ExpectError: adminError},
+			}, Config: withKey(viewerKey, ""), ExpectError: adminError},
 			{PreConfig: restore, Config: memberConfig, ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()}}, Check: api.checkAcceptanceGroupMember(acceptanceGroupMemberAddress)},
 			{Config: withKey(key, `  permission = "admin"`), ExpectError: regexp.MustCompile(`(?s)Unable to update group member.*active admin-owned API key`), ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{
 				plancheck.ExpectResourceAction(acceptanceGroupMemberAddress, plancheck.ResourceActionUpdate),

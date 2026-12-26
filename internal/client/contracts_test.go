@@ -95,8 +95,8 @@ func TestGeneratedUserUpdateIdentityContract(t *testing.T) {
 func TestGeneratedGroupContracts(t *testing.T) {
 	t.Parallel()
 	assertJSON(t, client.GroupsCreateJSONRequestBody{
-		Name: "Engineering", ExternalId: ptr("oidc:engineering"), DisableMentions: ptr(false),
-	}, `{"name":"Engineering","externalId":"oidc:engineering","disableMentions":false}`)
+		Name: "Engineering", Description: ptr("Engineering team"), ExternalId: ptr("oidc:engineering"), DisableMentions: ptr(false),
+	}, `{"name":"Engineering","description":"Engineering team","externalId":"oidc:engineering","disableMentions":false}`)
 	assertJSON(t, client.GroupsUpdateJSONRequestBody{
 		Id: uuid.MustParse(groupID), Description: ptr(""), DisableMentions: ptr(false),
 	}, `{"id":"`+groupID+`","description":"","disableMentions":false}`)
@@ -137,12 +137,16 @@ func TestGeneratedCollectionNullAndPermissionContracts(t *testing.T) {
 		`{"id":"`+collectionID+`","userId":"`+userID+`","permission":"admin"}`)
 	assertJSON(t, client.CollectionsAddGroupJSONRequestBody{Id: id, GroupId: uuid.MustParse(groupID), Permission: ptr(client.PermissionReadWrite)},
 		`{"id":"`+collectionID+`","groupId":"`+groupID+`","permission":"read_write"}`)
-	response, err := client.ParseCollectionsInfoResponse(fixture(http.StatusOK, `{"ok":true,"status":200,"data":{"id":"`+collectionID+`","name":"Private","permission":null,"description":"","templateManagement":"admin","sharing":false}}`))
+	response, err := client.ParseCollectionsInfoResponse(fixture(http.StatusOK, `{"ok":true,"status":200,"data":{"id":"`+collectionID+`","name":"Private","ownerId":null,"ownerIds":["`+userID+`"],"permission":null,"description":"","templateManagement":"admin","sharing":false}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if response.JSON200 == nil || response.JSON200.Data == nil || !response.JSON200.Data.Permission.IsNull() || response.JSON200.Data.TemplateManagement == nil || *response.JSON200.Data.TemplateManagement != client.TemplateManagementAdmin {
 		t.Fatal("private collection and admin template permission did not decode")
+	}
+	collection := response.JSON200.Data
+	if !collection.OwnerId.IsNull() || collection.OwnerIds == nil || len(*collection.OwnerIds) != 1 || (*collection.OwnerIds)[0].String() != userID {
+		t.Fatal("personal ownerId and shared collection ownerIds must decode separately")
 	}
 }
 

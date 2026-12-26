@@ -84,7 +84,7 @@ func (a *acceptanceAPI) acceptanceUserAbsent(id string) error {
 	filter, sort, direction := client.All, "createdAt", client.UsersListJSONBodyDirection("ASC")
 	seen := make(map[uuid.UUID]bool)
 	for {
-		//nolint:staticcheck // Outline 1.10.1 needs explicit filter=all to include suspended users.
+		//nolint:staticcheck // Outline 1.14.1 needs explicit filter=all to include suspended users.
 		page, err := a.UsersListWithResponse(context.Background(), client.UsersListJSONRequestBody{
 			Limit: &limit, Offset: &offset, Filter: &filter, Sort: &sort, Direction: &direction,
 		})
@@ -305,7 +305,7 @@ func (a *acceptanceAPI) acceptanceInspectUser(t *testing.T, id, action string) a
 			t.Logf("Outline user fixture: %s", line)
 		}
 	}
-	if fixture.UserID != id || fixture.Version == "" || action == "key" && fixture.APIKey == "" {
+	if fixture.UserID != id || fixture.Version != "1.14.1" || action == "key" && fixture.APIKey == "" {
 		t.Fatal("Outline user fixture did not return the requested account")
 	}
 	return fixture
@@ -347,7 +347,7 @@ func TestAccUserLifecycle(t *testing.T) {
 	}
 	config := func(role string, suspended bool, name string) string {
 		extra := fmt.Sprintf("  role = %q\n", role)
-		if role == "guest" && suspended {
+		if role == "member" && suspended {
 			extra += "  allow_temporary_activation_for_role_change = true\n"
 		}
 		if name != "" {
@@ -376,13 +376,13 @@ func TestAccUserLifecycle(t *testing.T) {
 			{Config: config("viewer", true, "Managed user"), Check: check("Managed user", "viewer", true)},
 			{
 				PreConfig: func() {
-					// Release 1.10.1 rejects direct role writes on suspended users.
-					r, err := api.UsersUpdateRoleWithResponse(t.Context(), client.UsersUpdateRoleJSONRequestBody{Id: uuid.MustParse(id), Role: client.UserRoleGuest})
+					// Release 1.14.1 rejects direct role writes on suspended users.
+					r, err := api.UsersUpdateRoleWithResponse(t.Context(), client.UsersUpdateRoleJSONRequestBody{Id: uuid.MustParse(id), Role: client.UserRoleMember})
 					if err != nil || r == nil || r.StatusCode() != http.StatusForbidden || r.JSON403 == nil || r.JSON403.Error == nil || *r.JSON403.Error != "authorization_error" {
 						t.Fatalf("expected suspended-role authorization_error, got %v, %v", r, err)
 					}
 				},
-				Config: config("guest", true, "Managed user"), Check: check("Managed user", "guest", true),
+				Config: config("member", true, "Managed user"), Check: check("Managed user", "member", true),
 			},
 			{ResourceName: address, ImportState: true, ImportStateVerify: true, ImportStateVerifyIgnore: []string{"allow_temporary_activation_for_role_change"}},
 			{Config: managed, Check: check("Managed user", "member", false)},
@@ -436,16 +436,23 @@ func TestAccUserLifecycle(t *testing.T) {
 
 func TestAccUserInvitationRoles(t *testing.T) {
 	api := newAcceptanceAPI(t)
-	// The guest role is accepted by users.invite's schema but stored as member.
-	// Terraform must reconcile it through users.update_role after creation.
-	users, err := api.acceptanceInviteUsers([]client.Invite{{Email: "guest-probe@example.invalid", Name: "Guest probe", Role: client.UserRoleGuest}})
-	if err != nil {
-		t.Fatal(err)
+	const guestEmail = "guest-probe@example.invalid"
+	suppress := true
+	invite, err := api.UsersInviteWithResponse(t.Context(), client.UsersInviteJSONRequestBody{
+		Invites: []client.Invite{{Email: guestEmail, Name: "Guest probe", Role: client.UserRoleGuest}}, SuppressEmail: &suppress,
+	})
+	if err != nil || invite == nil || invite.StatusCode() != http.StatusForbidden || invite.JSON403 == nil || invite.JSON403.Error == nil || *invite.JSON403.Error != "authorization_error" {
+		t.Fatalf("expected Community to reject guest invitations with authorization_error: %v", err)
 	}
-	if users[0].Role == nil || *users[0].Role != client.UserRoleMember {
-		t.Fatalf("Outline 1.10.1 guest invitation did not store the expected member role")
-	}
-	for _, role := range []string{"admin", "viewer", "guest"} {
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: acceptanceProviderFactories(),
+		CheckDestroy:             api.checkAcceptanceUsersDestroyed,
+		Steps: []resource.TestStep{
+			{Config: api.acceptanceUserConfig(guestEmail, false, `  role = "guest"`), ExpectError: regexp.MustCompile("guests entitlement")},
+			{Config: api.acceptanceUserConfig(guestEmail, false, ""), Check: api.checkAcceptanceUser("outline_user.test")},
+		},
+	})
+	for _, role := range []string{"admin", "viewer"} {
 		t.Run(role, func(t *testing.T) {
 			const address = "outline_user.test"
 			resource.Test(t, resource.TestCase{
@@ -552,7 +559,7 @@ func TestAccUserPermanentDestroyAndMissingState(t *testing.T) {
 					}
 					info, err := api.UsersInfoWithResponse(t.Context(), client.UsersInfoJSONRequestBody{Id: uuid.MustParse(deletedID)})
 					if err != nil || info == nil || info.StatusCode() != http.StatusForbidden || info.JSON403 == nil || info.JSON403.Error == nil || *info.JSON403.Error != "authorization_error" {
-						t.Fatalf("Outline 1.10.1 missing user should return 403 authorization_error: %v, %v", info, err)
+						t.Fatalf("Outline 1.14.1 missing user should return 403 authorization_error: %v, %v", info, err)
 					}
 					if err := api.acceptanceUserAbsent(deletedID); err != nil {
 						t.Fatal(err)

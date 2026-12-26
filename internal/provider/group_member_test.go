@@ -187,6 +187,26 @@ func TestGroupMemberLifecycleRequestShapesAndCollateral(t *testing.T) {
 	}
 }
 
+func TestGroupMemberCreateRefusesGuestWithoutClaimingPair(t *testing.T) {
+	t.Parallel()
+	r := &groupMemberResource{api: memberTestClient(t, func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/api/users.info" {
+			guest := userTestUser()
+			guest.Role = groupTestPointer(client.UserRoleGuest)
+			groupTestEncode(t, w, userTestEnvelope(guest))
+			return
+		}
+		if !memberTestParents(t, w, req) {
+			t.Errorf("guest triggered a membership request: %s", req.URL.Path)
+		}
+	})}
+	response := memberTestCreate(t, r, memberTestModel())
+	groupTestDiagnostics(t, response.Diagnostics, "guests cannot join groups")
+	if response.State.Raw.IsKnown() && !response.State.Raw.IsNull() {
+		t.Fatal("refusing a guest membership must not claim a pair in state")
+	}
+}
+
 func TestGroupMemberCreateExistingPairRequiresImport(t *testing.T) {
 	for _, permission := range []client.GroupPermission{client.GroupPermissionMember, client.GroupPermissionAdmin} {
 		t.Run(string(permission), func(t *testing.T) {

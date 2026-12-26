@@ -13,7 +13,7 @@ Name lookup compares names exactly and case-sensitively across all result pages.
 
 ID lookup accepts a group UUID and can read externally synchronized groups. This data source does not manage the group or its memberships and does not expose an `external_id` attribute.
 
-Use an unrestricted admin-owned Outline API key. The data source targets Outline 1.10.1 only.
+Use an unrestricted admin-owned Outline API key. The data source targets Outline 1.14.1 only.
 
 ## Example usage
 

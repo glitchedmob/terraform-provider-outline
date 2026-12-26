@@ -61,7 +61,7 @@ func userTestModel() userModel {
 func userTestClient(t *testing.T, handler http.HandlerFunc) *apiClient {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if req.Method != http.MethodPost || (!strings.HasPrefix(req.URL.Path, "/api/users.") && req.URL.Path != "/api/auth.info") || req.URL.RawQuery != "" {
+		if req.Method != http.MethodPost || (!strings.HasPrefix(req.URL.Path, "/api/users.") && req.URL.Path != "/api/auth.info" && req.URL.Path != "/api/groups.list") || req.URL.RawQuery != "" {
 			t.Errorf("unexpected request: %s %s", req.Method, req.URL)
 		}
 		if req.Header.Get("Authorization") != "Bearer "+groupTestKey || (req.URL.Path != "/api/auth.info" && req.Header.Get("Content-Type") != "application/json") {
@@ -81,6 +81,12 @@ func userTestClient(t *testing.T, handler http.HandlerFunc) *apiClient {
 
 func userTestAuth(user *client.User) any {
 	return map[string]any{"ok": true, "status": 200, "data": map[string]any{"user": user}}
+}
+
+func userTestGuestAuth() any {
+	return map[string]any{"ok": true, "status": 200, "data": client.Auth{
+		User: userTestOwner(), Team: &client.Team{Entitlements: groupTestPointer([]client.PlanFeature{client.Guests}), AllowedDomains: groupTestPointer([]string{})},
+	}}
 }
 
 func userTestAdminClient(t *testing.T, handler http.HandlerFunc) *apiClient {
@@ -193,7 +199,11 @@ func TestUserCreateLifecycle(t *testing.T) {
 			if guest {
 				model.Role, model.Suspended = types.StringValue("guest"), types.BoolValue(true)
 			}
-			r := &userResource{api: userTestAdminClient(t, func(w http.ResponseWriter, req *http.Request) {
+			r := &userResource{api: userTestClient(t, func(w http.ResponseWriter, req *http.Request) {
+				if req.URL.Path == "/api/auth.info" {
+					groupTestEncode(t, w, userTestGuestAuth())
+					return
+				}
 				calls = append(calls, req.URL.Path)
 				switch req.URL.Path {
 				case "/api/users.list":
@@ -211,19 +221,16 @@ func TestUserCreateLifecycle(t *testing.T) {
 						t.Errorf("invitation body: %+v", body)
 					}
 					current.Name = groupTestPointer("Pending user")
-					groupTestEncode(t, w, userTestInviteEnvelope(current))
+					current.Role = groupTestPointer(body.Invites[0].Role)
+					reply := userTestInviteEnvelope(current)
+					reply["data"].(map[string]any)["sent"] = body.Invites
+					groupTestEncode(t, w, reply)
 					return
 				case "/api/users.info":
 					var body client.UsersInfoJSONRequestBody
 					if !groupTestDecode(t, w, req, &body) || body.Id.String() != userTestID {
 						t.Error("read omitted invitation identity")
 					}
-				case "/api/users.update_role":
-					var body client.UsersUpdateRoleJSONRequestBody
-					if !groupTestDecode(t, w, req, &body) || body.Id.String() != userTestID || body.Role != client.UserRoleGuest {
-						t.Error("guest role reconciliation body")
-					}
-					current.Role = groupTestPointer(body.Role)
 				case "/api/users.suspend":
 					current.IsSuspended = groupTestPointer(true)
 				default:
@@ -241,7 +248,7 @@ func TestUserCreateLifecycle(t *testing.T) {
 			}
 			want := []string{"/api/users.list", "/api/users.invite", "/api/users.info"}
 			if guest {
-				want = append(want, "/api/users.update_role", "/api/users.suspend")
+				want = append(want, "/api/users.suspend")
 			}
 			if !reflect.DeepEqual(calls, want) {
 				t.Fatalf("unexpected order or replay: %v", calls)
@@ -486,7 +493,7 @@ func TestUserCreateInviteValidationAndPartialState(t *testing.T) {
 			model := userTestModel()
 			switch tc.followup {
 			case "role":
-				model.Role = types.StringValue("guest")
+				model.Role = types.StringValue("viewer")
 			case "suspend":
 				model.Suspended = types.BoolValue(true)
 			}
@@ -528,14 +535,14 @@ func TestUserRoleOrderingAndFailureRestoration(t *testing.T) {
 		wantRole       string
 		wantSuspended  bool
 	}{
-		{"role and name then resuspend", "", true, false, []string{"activate", "update_role", "update", "suspend"}, "guest", true},
-		{"role then stay active", "", false, false, []string{"activate", "update_role", "update"}, "guest", false},
+		{"role and name then resuspend", "", true, false, []string{"activate", "update_role", "update", "suspend"}, "viewer", true},
+		{"role then stay active", "", false, false, []string{"activate", "update_role", "update"}, "viewer", false},
 		{"activation fails", "activate", true, false, []string{"activate", "suspend"}, "member", true},
 		{"role fails restores suspension", "update_role", true, false, []string{"activate", "update_role", "suspend"}, "member", true},
-		{"name fails restores suspension", "update", true, false, []string{"activate", "update_role", "update", "suspend"}, "guest", true},
+		{"name fails restores suspension", "update", true, false, []string{"activate", "update_role", "update", "suspend"}, "viewer", true},
 		{"role failure and restoration failure", "update_role", true, true, []string{"activate", "update_role", "suspend"}, "member", false},
-		{"final suspension fails restoration succeeds", "suspend", true, false, []string{"activate", "update_role", "update", "suspend", "suspend"}, "guest", true},
-		{"final suspension and restoration fail", "suspend", true, true, []string{"activate", "update_role", "update", "suspend", "suspend"}, "guest", false},
+		{"final suspension fails restoration succeeds", "suspend", true, false, []string{"activate", "update_role", "update", "suspend", "suspend"}, "viewer", true},
+		{"final suspension and restoration fail", "suspend", true, true, []string{"activate", "update_role", "update", "suspend", "suspend"}, "viewer", false},
 		{"role fails with active desired", "update_role", false, false, []string{"activate", "update_role"}, "member", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -557,7 +564,7 @@ func TestUserRoleOrderingAndFailureRestoration(t *testing.T) {
 				}
 				want := map[string]any{"id": userTestID}
 				if op == "update_role" {
-					want["role"] = "guest"
+					want["role"] = "viewer"
 				}
 				if op == "update" {
 					want["name"] = "Updated"
@@ -577,7 +584,7 @@ func TestUserRoleOrderingAndFailureRestoration(t *testing.T) {
 				case "activate":
 					current.IsSuspended = groupTestPointer(false)
 				case "update_role":
-					current.Role = groupTestPointer(client.UserRoleGuest)
+					current.Role = groupTestPointer(client.UserRoleViewer)
 				case "update":
 					current.Name = groupTestPointer("Updated")
 				case "suspend":
@@ -588,7 +595,7 @@ func TestUserRoleOrderingAndFailureRestoration(t *testing.T) {
 				groupTestEncode(t, w, userTestEnvelope(current))
 			})}
 			model := userTestModel()
-			model.Role, model.Name, model.Suspended = types.StringValue("guest"), types.StringValue("Updated"), types.BoolValue(tc.finalSuspended)
+			model.Role, model.Name, model.Suspended = types.StringValue("viewer"), types.StringValue("Updated"), types.BoolValue(tc.finalSuspended)
 			model.AllowTemporaryActivationForRoleChange = types.BoolValue(tc.finalSuspended)
 			response := userTestUpdate(t, r, model, true)
 			if response.Diagnostics.HasError() != (tc.fail != "") {
@@ -1617,7 +1624,7 @@ func TestUserCommittedActivationWithInvalidResponseForcesTrustedSuspension(t *te
 				}
 			})}
 			model := userTestModel()
-			model.Role, model.Name, model.Suspended = types.StringValue("guest"), types.StringValue("Updated"), types.BoolValue(true)
+			model.Role, model.Name, model.Suspended = types.StringValue("viewer"), types.StringValue("Updated"), types.BoolValue(true)
 			model.AllowTemporaryActivationForRoleChange = types.BoolValue(true)
 			response := userTestUpdate(t, r, model, true)
 			groupTestDiagnostics(t, response.Diagnostics, tc.want)
@@ -1661,7 +1668,7 @@ func TestUserInitiallyActiveFailureStillSuspends(t *testing.T) {
 			model := userTestModel()
 			model.Suspended = types.BoolValue(true)
 			if operation == "update_role" {
-				model.Role = types.StringValue("guest")
+				model.Role = types.StringValue("viewer")
 			} else {
 				model.Name = types.StringValue("Updated")
 			}
@@ -1738,7 +1745,7 @@ func TestUserCanceledRoleRequestUsesDetachedSuspensionCleanup(t *testing.T) {
 	})
 	r := &userResource{api: api}
 	model := userTestModel()
-	model.Role, model.Suspended = types.StringValue("guest"), types.BoolValue(true)
+	model.Role, model.Suspended = types.StringValue("viewer"), types.BoolValue(true)
 	model.AllowTemporaryActivationForRoleChange = types.BoolValue(true)
 	plan := userTestPlan(t, r, model)
 	result := make(chan resource.UpdateResponse, 1)
@@ -1778,7 +1785,7 @@ func TestUserCreateReconciliationFailureSuspendsAndRetainsIdentity(t *testing.T)
 		{"malformed read", "malformed read", "malformed user", false},
 		{"read different ID", "read different ID", "different ID", false},
 		{"read different email", "read different email", "different email", false},
-		{"guest role denied", "role", "HTTP 403", false},
+		{"viewer role denied", "role", "HTTP 403", false},
 		{"read and cleanup denied", "read denied", "restoring suspension also failed", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1812,8 +1819,8 @@ func TestUserCreateReconciliationFailureSuspendsAndRetainsIdentity(t *testing.T)
 					}
 				case "/api/users.update_role":
 					var body client.UsersUpdateRoleJSONRequestBody
-					if !groupTestDecode(t, w, req, &body) || body.Id.String() != userTestID || body.Role != client.UserRoleGuest {
-						t.Error("guest reconciliation omitted identity or role")
+					if !groupTestDecode(t, w, req, &body) || body.Id.String() != userTestID || body.Role != client.UserRoleViewer {
+						t.Error("viewer reconciliation omitted identity or role")
 						return
 					}
 					w.WriteHeader(http.StatusForbidden)
@@ -1836,7 +1843,7 @@ func TestUserCreateReconciliationFailureSuspendsAndRetainsIdentity(t *testing.T)
 				}
 			})}
 			model := userTestModel()
-			model.Role, model.Suspended = types.StringValue("guest"), types.BoolValue(true)
+			model.Role, model.Suspended = types.StringValue("viewer"), types.BoolValue(true)
 			response := userTestCreate(t, r, model)
 			groupTestDiagnostics(t, response.Diagnostics, tc.want)
 			groupTestDiagnostics(t, response.Diagnostics, "retained in state")

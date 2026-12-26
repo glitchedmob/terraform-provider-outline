@@ -77,7 +77,7 @@ func (a *apiClient) readGroup(ctx context.Context, id uuid.UUID) (*client.Group,
 	}
 	requestErr := err
 	if err = a.checkResponse("groups.info", response.HTTPResponse, response.Body, err); err != nil {
-		// v1.10.1 authorizes a nil Group and returns authorization_error for a
+		// v1.14.1 authorizes a nil Group and returns authorization_error for a
 		// deleted ID. Neither a 403 nor an unexpected route/proxy 404 proves
 		// absence. Confirm admin identity and the complete workspace list.
 		if errors.Is(err, errNotFound) {

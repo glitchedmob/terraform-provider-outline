@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // Test fixture only, copied into the disposable acceptance container.
-// Outline 1.10.1 rejects duplicate names through groups.create. Bypass only
+// Outline 1.14.1 rejects duplicate names through groups.create. Bypass only
 // ORM validation/hooks to exercise defensive ambiguity handling over real HTTP.
 const { sequelize } = require("./build/server/storage/database");
 const { Team, User, Group } = require("./build/server/models");

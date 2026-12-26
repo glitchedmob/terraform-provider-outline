@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/path"
@@ -31,6 +32,7 @@ type OutlineProvider struct {
 type OutlineProviderModel struct {
 	BaseURL              types.String `tfsdk:"base_url"`
 	APIKey               types.String `tfsdk:"api_key"`
+	ExpectedTeamID       types.String `tfsdk:"expected_team_id"`
 	TimeoutSeconds       types.Int64  `tfsdk:"timeout_seconds"`
 	RateLimitWaitSeconds types.Int64  `tfsdk:"rate_limit_wait_seconds"`
 }
@@ -53,8 +55,13 @@ func (p *OutlineProvider) Schema(_ context.Context, _ provider.SchemaRequest, re
 				Optional:            true,
 				Sensitive:           true,
 			},
+			"expected_team_id": schema.StringAttribute{
+				MarkdownDescription: "Canonical lowercase, nonzero UUID of the expected Outline workspace. Defaults to `OUTLINE_TEAM_ID` when set. Before a resource or data source accesses Outline, the provider verifies that `auth.info` returns this team ID. A mismatch or failed check stops the operation. Omit both settings to disable this check.",
+				Optional:            true,
+				Validators:          groupIDValidators(),
+			},
 			"rate_limit_wait_seconds": schema.Int64Attribute{
-				MarkdownDescription: "Total rate-limit wait budget per API call in seconds, with at most three retries per call. Defaults to `120`; `0` disables retries. Must be an integer from `0` through `3600`. Only audited Outline 1.10.1 pre-mutation 429 errors with valid Retry-After can retry groups.create, users.invite, collections.add_user, and users.delete. Network attempts have a separate timeout_seconds limit; context cancellation stops waits. Hourly quotas normally fail rather than wait an hour with the default budget.",
+				MarkdownDescription: "Total rate-limit wait budget per API call in seconds, with at most three retries per call. Defaults to `120`; `0` disables retries. Must be an integer from `0` through `3600`. Only audited Outline 1.14.1 pre-mutation 429 errors with valid Retry-After can retry groups.create, users.invite, collections.add_user, and users.delete. Network attempts have a separate timeout_seconds limit; context cancellation stops waits. Hourly quotas normally fail rather than wait an hour with the default budget.",
 				Optional:            true,
 				Validators:          []validator.Int64{int64validator.Between(0, maxRateLimitWaitSeconds)},
 			},
@@ -84,6 +91,10 @@ func (p *OutlineProvider) Configure(ctx context.Context, req provider.ConfigureR
 		resp.Diagnostics.AddAttributeError(path.Root("api_key"), "Unknown Outline API Key",
 			"The api_key must be known while the provider is being configured.")
 	}
+	if config.ExpectedTeamID.IsUnknown() {
+		resp.Diagnostics.AddAttributeError(path.Root("expected_team_id"), "Unknown Outline Team ID",
+			"The expected_team_id must be known while the provider is being configured.")
+	}
 	if config.TimeoutSeconds.IsUnknown() {
 		resp.Diagnostics.AddAttributeError(path.Root("timeout_seconds"), "Unknown Outline Timeout",
 			"The timeout_seconds must be known while the provider is being configured.")
@@ -96,9 +107,23 @@ func (p *OutlineProvider) Configure(ctx context.Context, req provider.ConfigureR
 		return
 	}
 
+	teamID, configured := os.LookupEnv("OUTLINE_TEAM_ID")
+	if !config.ExpectedTeamID.IsNull() {
+		teamID, configured = config.ExpectedTeamID.ValueString(), true
+	}
+	expectedTeam := uuid.Nil
+	if configured {
+		id, err := parseGroupID(teamID)
+		if err != nil {
+			resp.Diagnostics.AddAttributeError(path.Root("expected_team_id"), "Invalid Outline Team ID",
+				"Set expected_team_id or OUTLINE_TEAM_ID to a canonical lowercase, nonzero UUID.")
+			return
+		}
+		expectedTeam = id
+	}
+
 	baseURL, apiKey, timeoutSeconds, waitSeconds := resolveProviderConfig(config, os.Getenv)
-	// Construction validates local configuration only. No API requests happen here.
-	client, err := newAPIClientWithRateLimitWait(baseURL, apiKey, timeoutSeconds, waitSeconds, p.version)
+	client, err := newConfiguredAPIClient(baseURL, apiKey, timeoutSeconds, waitSeconds, p.version, expectedTeam)
 	if err != nil {
 		resp.Diagnostics.AddError("Unable to Configure Outline API Client", err.Error())
 		return

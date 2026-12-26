@@ -91,8 +91,7 @@ func (a *acceptanceAPI) acceptanceCollectionAbsent(id string) error {
 	if err != nil {
 		return err
 	}
-	// Unlike groups.info, this release reports deleted collections as 404.
-	// A 403 may refer to an existing collection in another workspace.
+	// The API reports absence within the caller's team, not global absence.
 	if r.StatusCode() != http.StatusNotFound || r.JSON404 == nil || r.JSON404.Error == nil ||
 		*r.JSON404.Error != "not_found" || r.JSON404.Ok == nil || *r.JSON404.Ok || r.JSON404.Status == nil || *r.JSON404.Status != http.StatusNotFound {
 		return fmt.Errorf("collection %s is not proven absent: HTTP %d: %s", id, r.StatusCode(), r.Body)
@@ -267,7 +266,7 @@ func (a *acceptanceAPI) acceptanceCollectionPages(includeListOnly bool) ([][]cli
 	seen := make(map[uuid.UUID]bool)
 	var pages [][]client.Collection
 	for {
-		//nolint:staticcheck // Outline 1.10.1 uses statusFilter; [] includes archives.
+		//nolint:staticcheck // Outline 1.14.1 uses statusFilter; [] includes archives.
 		r, err := a.CollectionsListWithResponse(context.Background(), client.CollectionsListJSONRequestBody{
 			Limit: &limit, Offset: &offset, IncludeListOnly: &includeListOnly, StatusFilter: &statuses,
 		})
@@ -521,15 +520,13 @@ data "outline_collection" "private_id" { id = outline_collection.test.id }
 			{Config: renamed, ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(address, plancheck.ResourceActionUpdate)}},
 				Check: resource.ComposeAggregateTestCheckFunc(api.checkAcceptanceCollection(address), withoutCaller)},
 			{PreConfig: func() {
-				// Control request deliberately omits permission. Outline preserves the
-				// read_write default but adds a caller-admin grant on this update.
+				// Omitting permission must preserve both the default and the caller's lack of a grant.
 				name := "Terraform collection explicit permission update"
 				if err := api.acceptanceUpdateCollection(client.CollectionsUpdateJSONRequestBody{Id: uuid.MustParse(id), Name: &name}); err != nil {
 					t.Fatal(err)
 				}
 			}, Config: renamed, ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()}},
-				Check: resource.ComposeAggregateTestCheckFunc(api.checkAcceptanceCollection(address), resource.TestCheckResourceAttr(address, "permission", "read_write"),
-					func(_ *terraform.State) error { return api.acceptanceCollectionMembership(id, user, "admin") })},
+				Check: resource.ComposeAggregateTestCheckFunc(api.checkAcceptanceCollection(address), resource.TestCheckResourceAttr(address, "permission", "read_write"), withoutCaller)},
 			{Config: api.providerConfig, Check: func(_ *terraform.State) error { return api.acceptanceCollectionAbsent(id) }},
 		},
 	})
@@ -577,7 +574,7 @@ func (a *acceptanceAPI) acceptanceCollectionFixture(t *testing.T, action, id str
 			if err := json.Unmarshal([]byte(strings.TrimPrefix(line, marker)), &result); err != nil {
 				t.Fatal(err)
 			}
-			if result.Version != "1.10.1" {
+			if result.Version != "1.14.1" {
 				t.Fatalf("collection fixture ran on unsupported version %q", result.Version)
 			}
 			return result
@@ -636,17 +633,13 @@ func TestAccCollectionDeletionSemantics(t *testing.T) {
 						return fmt.Errorf("collection delete replaced or changed publication/archive status of a document")
 					}
 					switch doc.Kind {
-					case "published":
+					case "published", "archived":
 						if !doc.Deleted || doc.CollectionID == nil || *doc.CollectionID != id || doc.DeletedByID == nil || *doc.DeletedByID != actor.Id.String() {
-							return fmt.Errorf("published document must remain linked and be soft-deleted by the caller")
+							return fmt.Errorf("%s document must remain linked and be soft-deleted by the caller", doc.Kind)
 						}
 					case "draft":
 						if doc.Deleted || doc.CollectionID != nil {
 							return fmt.Errorf("draft must survive and detach asynchronously")
-						}
-					case "archived":
-						if doc.Deleted || doc.CollectionID == nil || *doc.CollectionID != id {
-							return fmt.Errorf("archived document must remain linked and not be deleted")
 						}
 					default:
 						return fmt.Errorf("unexpected deletion fixture document %q", doc.Kind)
@@ -690,6 +683,19 @@ func TestAccCollectionDestroyGuards(t *testing.T) {
 	})
 }
 
+func (a *acceptanceAPI) withExpectedTeam(t *testing.T, config string) string {
+	t.Helper()
+	r, err := a.AuthInfoWithResponse(t.Context())
+	if err != nil || r == nil || r.JSON200 == nil || r.JSON200.Data == nil || r.JSON200.Data.Team == nil || r.JSON200.Data.Team.Id == nil {
+		t.Fatalf("get disposable workspace ID: %v", err)
+	}
+	const provider = `provider "outline" {`
+	if !strings.Contains(config, provider) {
+		t.Fatal("missing Outline provider block")
+	}
+	return strings.Replace(config, provider, provider+fmt.Sprintf("\n  expected_team_id = %q", r.JSON200.Data.Team.Id.String()), 1)
+}
+
 func TestAccCollectionCrossWorkspaceForbidden(t *testing.T) {
 	api := newAcceptanceAPI(t)
 	api.acceptanceCollectionAnchor(t)
@@ -706,15 +712,14 @@ func TestAccCollectionCrossWorkspaceForbidden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	response, err := api.CollectionsInfoWithResponse(t.Context(), client.CollectionsInfoJSONRequestBody{Id: uuid.MustParse(foreignID)})
-	if err != nil || response == nil || response.StatusCode() != http.StatusForbidden || response.JSON403 == nil || response.JSON403.Error == nil || *response.JSON403.Error != "authorization_error" {
-		t.Fatalf("existing foreign collection must return 403 authorization_error: %v, response %v", err, response)
+	if err := api.acceptanceCollectionAbsent(foreignID); err != nil {
+		t.Fatalf("expected team-scoped collections.info 404: %v", err)
 	}
 	if _, err := foreign.acceptanceCollection(foreignID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := api.readCollection(t.Context(), uuid.MustParse(foreignID)); err == nil || errors.Is(err, errNotFound) {
-		t.Fatalf("a real cross-workspace 403 must not become missing: %v", err)
+	if _, err := api.readCollection(t.Context(), uuid.MustParse(foreignID)); !errors.Is(err, errNotFound) {
+		t.Fatalf("foreign collection should be missing in the configured team: %v", err)
 	}
 	pages, err := api.acceptanceCollectionPages(true)
 	if err != nil {
@@ -728,18 +733,18 @@ func TestAccCollectionCrossWorkspaceForbidden(t *testing.T) {
 		}
 	}
 	const address = acceptanceCollectionAddress
-	config := api.acceptanceCollectionConfig("Terraform collection retained forbidden state", `  allow_destroy = true`)
+	config := api.withExpectedTeam(t, api.acceptanceCollectionConfig("Terraform collection retained forbidden state", `  allow_destroy = true`))
 	wrongWorkspace := strings.Replace(config, api.apiKey, fixture.APIKey, 1)
 	var id string
 	resource.Test(t, resource.TestCase{
 		ProtoV6ProviderFactories: acceptanceProviderFactories(), CheckDestroy: api.checkAcceptanceCollectionsDestroyed,
 		Steps: []resource.TestStep{
-			{Config: api.providerConfig + fmt.Sprintf(`data "outline_collection" "foreign" { id = %q }`, foreignID), ExpectError: regexp.MustCompile(`(?s)Unable to look up collection.*HTTP 403.*authorization_error`)},
+			{Config: api.providerConfig + fmt.Sprintf(`data "outline_collection" "foreign" { id = %q }`, foreignID), ExpectError: regexp.MustCompile(`(?s)Unable to look up collection.*outline object not found`)},
 			{Config: config, Check: func(state *terraform.State) error {
 				id = state.RootModule().Resources[address].Primary.ID
 				return api.checkAcceptanceCollection(address)(state)
 			}},
-			{Config: wrongWorkspace, ExpectError: regexp.MustCompile(`(?s)Unable to read collection.*HTTP 403.*authorization_error`)},
+			{Config: wrongWorkspace, ExpectError: regexp.MustCompile(`(?s)Unable to read collection.*expected_team_id`)},
 			{Config: config, ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{plancheck.ExpectEmptyPlan()}}, Check: func(state *terraform.State) error {
 				if state.RootModule().Resources[address].Primary.ID != id {
 					return fmt.Errorf("forbidden refresh discarded collection state")

@@ -4,10 +4,8 @@
 // Outline requires an app session, not an API key, to call apiKeys.create.
 // Use the image's ORM and its normal validation/secret-generation hooks instead.
 const { version } = require("./package.json");
-if (version !== "1.10.1") {
-  console.warn(
-    `Bootstrap fixture is verified only on Outline 1.10.1, attempting ${version}; compatibility is not claimed`
-  );
+if (version !== "1.14.1") {
+  throw new Error(`Acceptance fixtures require Outline 1.14.1, got ${version}`);
 }
 
 const { sequelize } = require("./build/server/storage/database");
@@ -27,9 +25,6 @@ async function bootstrap() {
     // Workspace authentication setup only. Target users are invited by Terraform
     // and linked only by the released /auth/oidc.callback route.
     if (process.env.OIDC_CLIENT_ID === "outline-acceptance") {
-      if (version !== "1.10.1") {
-        throw new Error("OIDC fixture requires Outline 1.10.1");
-      }
       await AuthenticationProvider.create(
         { name: "oidc", providerId: "127.0.0.1", teamId: team.id, enabled: true },
         { transaction }

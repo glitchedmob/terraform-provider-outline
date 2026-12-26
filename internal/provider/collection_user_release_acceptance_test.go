@@ -201,7 +201,11 @@ func testAccCollectionUserRoles(t *testing.T, api *acceptanceAPI) {
 		}
 	})
 	viewersCanExport := false
-	roles := []string{"member", "viewer", "guest", "suspended"}
+	roles := []string{"member", "viewer", "suspended"}
+	if fixture.GuestsEnabled {
+		roles = append(roles, "guest")
+	}
+	var managed []string
 	targets := make(map[string]string)
 	clients := make(map[string]*apiClient)
 	for _, role := range roles {
@@ -210,6 +214,7 @@ func testAccCollectionUserRoles(t *testing.T, api *acceptanceAPI) {
 			t.Fatal(err)
 		}
 		targets[role] = id
+		managed = append(managed, id)
 		if role == "viewer" || role == "guest" {
 			// Guest demotion revokes old keys asynchronously. Wait for that event
 			// before creating the key used to inspect effective access.
@@ -249,7 +254,7 @@ func testAccCollectionUserRoles(t *testing.T, api *acceptanceAPI) {
 			}
 		}
 	}
-	baseline, err := api.acceptanceCollectionUserSnapshot(collection, []string{targets["member"], targets["viewer"], targets["guest"], targets["suspended"]})
+	baseline, err := api.acceptanceCollectionUserSnapshot(collection, managed)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +301,7 @@ func testAccCollectionUserRoles(t *testing.T, api *acceptanceAPI) {
 					return fmt.Errorf("%s role limits with %s direct grant: %w", role, permission, err)
 				}
 			}
-			return api.acceptanceCollectionUserCollateral(collection, []string{targets["member"], targets["viewer"], targets["guest"], targets["suspended"]}, baseline)
+			return api.acceptanceCollectionUserCollateral(collection, managed, baseline)
 		}
 	}
 	steps := []resource.TestStep{{Config: config("read"), Check: check("read", false)}}
@@ -322,6 +327,75 @@ func testAccCollectionUserRoles(t *testing.T, api *acceptanceAPI) {
 		resource.TestStep{Config: api.providerConfig, Check: check("", true)},
 	)
 	resource.Test(t, resource.TestCase{ProtoV6ProviderFactories: acceptanceProviderFactories(), CheckDestroy: check("", true), Steps: steps})
+}
+
+func testAccCollectionUserCollectionOwner(t *testing.T, api *acceptanceAPI) {
+	collection, err := api.acceptanceCreateCollection("Terraform collection user ownership")
+	if err != nil {
+		t.Fatal(err)
+	}
+	user, err := api.acceptanceCreateGrantUser("Terraform collection owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := api.acceptanceWriteCollectionUser(collection, user, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	const providerAddress = "registry.terraform.io/glitchedmob/outline"
+	reattach := groupPartialCreateProvider(t, providerAddress)
+	config := fmt.Sprintf(`terraform {
+  required_providers { outline = { source = %q } }
+}
+`, providerAddress) + api.acceptanceCollectionUserConfig(collection, user, "read")
+	tf := groupPartialCreateTerraform(t, config)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	if err := tf.Init(ctx, tfexec.Reattach(reattach)); err != nil {
+		t.Fatal(err)
+	}
+	if err := tf.Import(ctx, acceptanceCollectionUserAddress, collection+"/"+user, tfexec.Reattach(reattach)); err != nil {
+		t.Fatal(err)
+	}
+	state := acceptanceReleaseState(t, ctx, tf)
+	if changed, err := tf.Plan(ctx, tfexec.Reattach(reattach), tfexec.Out("downgrade.tfplan")); err != nil || !changed {
+		t.Fatalf("expected a planned downgrade for a non-owner manager: changed=%t err=%v", changed, err)
+	}
+
+	owners := []uuid.UUID{uuid.MustParse(user)}
+	if err := api.acceptanceUpdateCollection(client.CollectionsUpdateJSONRequestBody{Id: uuid.MustParse(collection), OwnerIds: &owners}); err != nil {
+		t.Fatal(err)
+	}
+	baseline, err := api.acceptanceCollectionUserSnapshot(collection, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(baseline.OwnerIDs, owners) || baseline.UserGrants[user].Permission != "admin" {
+		t.Fatal("expected a collection owner with an admin grant")
+	}
+	rejected := func(operation string, err error) {
+		t.Helper()
+		if err == nil {
+			t.Fatalf("%s unexpectedly succeeded for a collection owner", operation)
+		}
+		message := strings.Join(strings.Fields(err.Error()), " ")
+		if !strings.Contains(message, "Unable to "+operation+" collection user") || !strings.Contains(message, "collection owner's direct grant") {
+			t.Fatalf("expected collection owner diagnostic for %s: %v", operation, err)
+		}
+		if !reflect.DeepEqual(acceptanceReleaseState(t, ctx, tf), state) {
+			t.Fatalf("%s changed the managed grant in state", operation)
+		}
+		if err := api.acceptanceCollectionUserCollateral(collection, nil, baseline); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rejected("update", tf.Apply(ctx, tfexec.Reattach(reattach), tfexec.DirOrPlan("downgrade.tfplan")))
+	rejected("delete", tf.Destroy(ctx, tfexec.Reattach(reattach), tfexec.Refresh(false)))
+	rejected("read", tf.Refresh(ctx, tfexec.Reattach(reattach)))
+	if err := tf.StateRm(ctx, acceptanceCollectionUserAddress); err != nil {
+		t.Fatal(err)
+	}
+	state = acceptanceReleaseState(t, ctx, tf)
+	rejected("import", tf.Import(ctx, acceptanceCollectionUserAddress, collection+"/"+user, tfexec.Reattach(reattach)))
 }
 
 func testAccCollectionUserOwner(t *testing.T, api *acceptanceAPI) {
@@ -370,9 +444,8 @@ func testAccCollectionUserForbidden(t *testing.T, api *acceptanceAPI) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = foreign.observeCollectionUser(t.Context(), uuid.MustParse(collection), uuid.MustParse(user))
-	if err == nil || errors.Is(err, errNotFound) || !strings.Contains(err.Error(), "HTTP 403") {
-		t.Fatalf("foreign observation became absence: %v", err)
+	if err := (&acceptanceAPI{apiClient: foreign}).acceptanceCollectionAbsent(collection); err != nil {
+		t.Fatalf("expected team-scoped collections.info 404: %v", err)
 	}
 	_, err = foreign.readCollectionUserPages(t.Context(), uuid.MustParse(collection), uuid.MustParse(user))
 	if err == nil || errors.Is(err, errNotFound) || !strings.Contains(err.Error(), "collections.memberships: HTTP 403") {
@@ -400,6 +473,7 @@ func testAccCollectionUserRejectedCLI(t *testing.T, api *acceptanceAPI, collecti
   required_providers { outline = { source = %q } }
 }
 `, providerAddress) + strings.Replace(api.acceptanceCollectionUserConfig(collection, user, permission), api.apiKey, safeKey, 1)
+	config = api.withExpectedTeam(t, config)
 	denied := strings.Replace(config, safeKey, deniedKey, 1)
 	tf := groupPartialCreateTerraform(t, config)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
@@ -453,7 +527,7 @@ func testAccCollectionUserRejectedCLI(t *testing.T, api *acceptanceAPI, collecti
 		if !strings.Contains(message, "Unable to "+operation+" collection user") {
 			t.Fatalf("expected %s %s refusal, got %v", reason, operation, err)
 		}
-		if reason == "owner" && !strings.Contains(message, "owner") || reason == "forbidden" && (!strings.Contains(message, "HTTP 403") || !strings.Contains(message, "authorization_error")) {
+		if reason == "owner" && !strings.Contains(message, "owner") || reason == "forbidden" && !strings.Contains(message, "expected_team_id") {
 			t.Fatalf("%s refusal lost diagnostic: %v", reason, err)
 		}
 		retained()

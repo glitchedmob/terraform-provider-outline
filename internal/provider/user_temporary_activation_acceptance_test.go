@@ -23,8 +23,25 @@ func TestAccUserTemporaryActivationConsent(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := users[0].Id.String()
+	guest, err := api.UsersUpdateRoleWithResponse(t.Context(), client.UsersUpdateRoleJSONRequestBody{Id: *users[0].Id, Role: client.UserRoleGuest})
+	if err != nil || guest == nil || guest.StatusCode() != http.StatusForbidden || guest.JSON403 == nil || guest.JSON403.Error == nil || *guest.JSON403.Error != "authorization_error" {
+		t.Fatalf("expected Community to reject guest role changes with authorization_error: %v", err)
+	}
+	group, err := api.acceptanceCreateGroup("Retired user membership")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := api.requireNoGuestGroups(t.Context(), *users[0].Id); err != nil {
+		t.Fatalf("unrelated group blocked the guest preflight: %v", err)
+	}
+	if err := api.acceptanceWriteGroupMember(group, id, client.GroupPermissionMember, true); err != nil {
+		t.Fatal(err)
+	}
 	if err := api.acceptanceUserSuspended(id, true); err != nil {
 		t.Fatal(err)
+	}
+	if err := api.requireNoGuestGroups(t.Context(), *users[0].Id); err == nil || !strings.Contains(err.Error(), "would remove all group memberships") {
+		t.Fatalf("guest preflight missed a suspended user's membership: %v", err)
 	}
 	before := api.acceptanceInspectUser(t, id, "inspect")
 	if before.SuspendedAt == nil || before.SuspendedByID == nil {
@@ -42,7 +59,7 @@ func TestAccUserTemporaryActivationConsent(t *testing.T) {
 	r := &userResource{api: api.apiClient}
 	model := userTestModel()
 	model.ID, model.Email, model.Name = types.StringValue(id), types.StringValue(email), types.StringValue("Refused rename")
-	model.Role, model.Suspended = types.StringValue("guest"), types.BoolValue(true)
+	model.Role, model.Suspended = types.StringValue("viewer"), types.BoolValue(true)
 	response := userTestUpdate(t, r, model, true)
 	groupTestDiagnostics(t, response.Diagnostics, "refusing to temporarily activate")
 	got := userTestStateModel(t, response.State)
@@ -78,7 +95,15 @@ func TestAccUserTemporaryActivationConsent(t *testing.T) {
 
 	mutations = nil
 	model.AllowTemporaryActivationForRoleChange = types.BoolValue(true)
-	model.Role, model.Name = types.StringValue("guest"), types.StringValue("Opted-in retired user")
+	model.Role = types.StringValue("guest")
+	response = userTestUpdate(t, r, model, true)
+	groupTestDiagnostics(t, response.Diagnostics, "guests entitlement")
+	if len(mutations) != 0 {
+		t.Fatalf("an unsupported guest transition wrote to Outline: %v", mutations)
+	}
+	assertContinuouslySuspended()
+
+	model.Role, model.Name = types.StringValue("viewer"), types.StringValue("Opted-in retired user")
 	response = userTestUpdate(t, r, model, true)
 	got = userTestStateModel(t, response.State)
 	if response.Diagnostics.HasError() || !reflect.DeepEqual(mutations, []string{"activate", "update_role", "update", "suspend"}) || got.Role != model.Role || got.Name != model.Name || !got.Suspended.ValueBool() {

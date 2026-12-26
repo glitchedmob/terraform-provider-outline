@@ -183,7 +183,9 @@ const (
 	DocumentFilter0FieldArchivedAt       DocumentFilter0Field = "archivedAt"
 	DocumentFilter0FieldCollectionId     DocumentFilter0Field = "collectionId"
 	DocumentFilter0FieldCreatedAt        DocumentFilter0Field = "createdAt"
+	DocumentFilter0FieldCreatedById      DocumentFilter0Field = "createdById"
 	DocumentFilter0FieldDocumentId       DocumentFilter0Field = "documentId"
+	DocumentFilter0FieldOwnerIds         DocumentFilter0Field = "ownerIds"
 	DocumentFilter0FieldParentDocumentId DocumentFilter0Field = "parentDocumentId"
 	DocumentFilter0FieldPublishedAt      DocumentFilter0Field = "publishedAt"
 	DocumentFilter0FieldTemplateId       DocumentFilter0Field = "templateId"
@@ -201,7 +203,11 @@ func (e DocumentFilter0Field) Valid() bool {
 		return true
 	case DocumentFilter0FieldCreatedAt:
 		return true
+	case DocumentFilter0FieldCreatedById:
+		return true
 	case DocumentFilter0FieldDocumentId:
+		return true
+	case DocumentFilter0FieldOwnerIds:
 		return true
 	case DocumentFilter0FieldParentDocumentId:
 		return true
@@ -409,6 +415,75 @@ func (e Permission) Valid() bool {
 	case PermissionRead:
 		return true
 	case PermissionReadWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for Plan.
+const (
+	Business   Plan = "business"
+	Community  Plan = "community"
+	Enterprise Plan = "enterprise"
+	Legacy     Plan = "legacy"
+	Standard   Plan = "standard"
+)
+
+// Valid indicates whether the value is a known member of the Plan enum.
+func (e Plan) Valid() bool {
+	switch e {
+	case Business:
+		return true
+	case Community:
+		return true
+	case Enterprise:
+		return true
+	case Legacy:
+		return true
+	case Standard:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PlanFeature.
+const (
+	AdvancedSecurity    PlanFeature = "advancedSecurity"
+	AiAnswers           PlanFeature = "aiAnswers"
+	ApiKeyManagement    PlanFeature = "apiKeyManagement"
+	AuditLog            PlanFeature = "auditLog"
+	ContentManagement   PlanFeature = "contentManagement"
+	CustomDomain        PlanFeature = "customDomain"
+	GroupSync           PlanFeature = "groupSync"
+	Guests              PlanFeature = "guests"
+	PremiumIntegrations PlanFeature = "premiumIntegrations"
+	Saml                PlanFeature = "saml"
+)
+
+// Valid indicates whether the value is a known member of the PlanFeature enum.
+func (e PlanFeature) Valid() bool {
+	switch e {
+	case AdvancedSecurity:
+		return true
+	case AiAnswers:
+		return true
+	case ApiKeyManagement:
+		return true
+	case AuditLog:
+		return true
+	case ContentManagement:
+		return true
+	case CustomDomain:
+		return true
+	case GroupSync:
+		return true
+	case Guests:
+		return true
+	case PremiumIntegrations:
+		return true
+	case Saml:
 		return true
 	default:
 		return false
@@ -712,6 +787,9 @@ type Collection struct {
 	// DeletedAt The date and time that this object was deleted
 	DeletedAt nullable.Nullable[time.Time] `json:"deletedAt,omitempty"`
 
+	// DeprecatedReason The reason the collection was archived or deleted, if one was provided.
+	DeprecatedReason nullable.Nullable[string] `json:"deprecatedReason,omitempty"`
+
 	// Description A description of the collection, may contain markdown formatting
 	//
 	// Example:
@@ -731,7 +809,13 @@ type Collection struct {
 	// Name The name of the collection.
 	//
 	// Example: Human Resources
-	Name       *string                       `json:"name,omitempty"`
+	Name *string `json:"name,omitempty"`
+
+	// OwnerId The identifier of the user who owns this collection when it is a personal collection. This is `null` for regular shared collections.
+	OwnerId nullable.Nullable[openapi_types.UUID] `json:"ownerId,omitempty"`
+
+	// OwnerIds Identifiers of the users who own the collection. Owners are responsible for the collection and can manage its access. Collection owners also own every document in the collection. A collection can have at most 5 owners.
+	OwnerIds   *[]openapi_types.UUID         `json:"ownerIds,omitempty"`
 	Permission nullable.Nullable[Permission] `json:"permission,omitempty"`
 
 	// Sharing Whether public document sharing is enabled in this collection
@@ -815,7 +899,7 @@ type DocumentFilter0 struct {
 	// Field Name of the document field to filter on.
 	Field DocumentFilter0Field `json:"field"`
 
-	// Operator Comparison operator to apply. Note that some fields only accept a subset of operators – for example `userId` and `documentId` only support `eq` and `in`.
+	// Operator Comparison operator to apply. Note that some fields only accept a subset of operators – for example `createdById`, `userId`, `ownerIds` and `documentId` only support `eq` and `in`.
 	Operator DocumentFilter0Operator `json:"operator"`
 
 	// Value Value to compare against. May be a string, number, boolean or array of these depending on the field and operator. Date fields accept an ISO 8601 date or an ISO 8601 duration (relative to now). Omit for `isNull` and `isNotNull`.
@@ -825,7 +909,7 @@ type DocumentFilter0 struct {
 // DocumentFilter0Field Name of the document field to filter on.
 type DocumentFilter0Field string
 
-// DocumentFilter0Operator Comparison operator to apply. Note that some fields only accept a subset of operators – for example `userId` and `documentId` only support `eq` and `in`.
+// DocumentFilter0Operator Comparison operator to apply. Note that some fields only accept a subset of operators – for example `createdById`, `userId`, `ownerIds` and `documentId` only support `eq` and `in`.
 type DocumentFilter0Operator string
 
 // DocumentFilter1 A logical group that combines nested filters with an `AND` or `OR` operator. Groups may themselves contain further groups.
@@ -882,6 +966,9 @@ type Error struct {
 
 // Group defines model for Group.
 type Group struct {
+	// Color The color of the group icon in hex format.
+	Color nullable.Nullable[string] `json:"color,omitempty"`
+
 	// CreatedAt The date and time that this object was created
 	CreatedAt *time.Time `json:"createdAt,omitempty"`
 
@@ -896,6 +983,9 @@ type Group struct {
 
 	// ExternalId An identifier for this group in an external system, if linked.
 	ExternalId nullable.Nullable[string] `json:"externalId,omitempty"`
+
+	// Icon An icon or emoji to use as the group icon.
+	Icon nullable.Nullable[string] `json:"icon,omitempty"`
 
 	// Id Unique identifier for the object.
 	Id *openapi_types.UUID `json:"id,omitempty"`
@@ -918,6 +1008,13 @@ type Group struct {
 type GroupMembership struct {
 	// CollectionId Identifier for the associated collection, if any.
 	CollectionId nullable.Nullable[openapi_types.UUID] `json:"collectionId,omitempty"`
+
+	// CreatedAt The date and time that this membership was created.
+	CreatedAt *time.Time `json:"createdAt,omitempty"`
+	CreatedBy *User      `json:"createdBy,omitempty"`
+
+	// CreatedById Identifier for the user who created this membership.
+	CreatedById nullable.Nullable[openapi_types.UUID] `json:"createdById,omitempty"`
 
 	// DocumentId Identifier for the associated document, if any.
 	DocumentId nullable.Nullable[openapi_types.UUID] `json:"documentId,omitempty"`
@@ -1012,6 +1109,12 @@ type PaginationResponse struct {
 // Permission defines model for Permission.
 type Permission string
 
+// Plan The subscription plan that a workspace is on.
+type Plan string
+
+// PlanFeature A feature that may be entitled to a workspace based on its plan.
+type PlanFeature string
+
 // Policy defines model for Policy.
 type Policy struct {
 	// Abilities The abilities that are allowed by this policy, if an array is returned then the individual ID's in the array represent the memberships that grant the ability.
@@ -1055,6 +1158,9 @@ type Team struct {
 	// Domain The custom domain configured for this workspace, if any.
 	Domain nullable.Nullable[string] `json:"domain,omitempty"`
 
+	// Entitlements The set of plan-based features that this workspace is entitled to use, derived from its current plan.
+	Entitlements *[]PlanFeature `json:"entitlements,omitempty"`
+
 	// GuestSignin Whether this workspace has guest signin enabled. Guests can signin with an email address and are not required to have a Google Workspace/Slack SSO account once invited.
 	GuestSignin *bool `json:"guestSignin,omitempty"`
 
@@ -1078,6 +1184,9 @@ type Team struct {
 
 	// PasskeysEnabled Whether passkey authentication is enabled for this workspace.
 	PasskeysEnabled *bool `json:"passkeysEnabled,omitempty"`
+
+	// Plan The plan that this workspace is currently on.
+	Plan *Plan `json:"plan,omitempty"`
 
 	// Preferences Workspace-level preference flags.
 	Preferences nullable.Nullable[map[string]interface{}] `json:"preferences,omitempty"`
@@ -1200,14 +1309,19 @@ type Validation = Error
 type CollectionsAddGroupJSONBody struct {
 	GroupId    openapi_types.UUID `json:"groupId"`
 	Id         openapi_types.UUID `json:"id"`
+	Notify     *bool              `json:"notify,omitempty"`
 	Permission *Permission        `json:"permission,omitempty"`
 }
 
 // CollectionsAddUserJSONBody defines parameters for CollectionsAddUser.
 type CollectionsAddUserJSONBody struct {
 	// Id Identifier for the collection
-	Id         openapi_types.UUID `json:"id"`
-	Permission *Permission        `json:"permission,omitempty"`
+	Id     openapi_types.UUID `json:"id"`
+	Notify *bool              `json:"notify,omitempty"`
+
+	// Owner Whether the user is an owner of the collection. Owners are responsible for the collection and can manage its access. An owner must be granted the manage permission.
+	Owner      *bool       `json:"owner,omitempty"`
+	Permission *Permission `json:"permission,omitempty"`
 
 	// UserId Identifier for the user to add to the collection
 	UserId openapi_types.UUID `json:"userId"`
@@ -1234,7 +1348,10 @@ type CollectionsCreateJSONBody struct {
 	Index *string `json:"index,omitempty"`
 
 	// Name Example: Human Resources
-	Name       string                        `json:"name"`
+	Name string `json:"name"`
+
+	// OwnerIds Identifiers of up to 5 users who own the collection. Owners are responsible for the collection and can manage its access, and also own every document in the collection.
+	OwnerIds   *[]openapi_types.UUID         `json:"ownerIds,omitempty"`
 	Permission nullable.Nullable[Permission] `json:"permission,omitempty"`
 
 	// Sharing Whether public sharing of documents is allowed
@@ -1248,6 +1365,9 @@ type CollectionsCreateJSONBody struct {
 // CollectionsDeleteJSONBody defines parameters for CollectionsDelete.
 type CollectionsDeleteJSONBody struct {
 	Id openapi_types.UUID `json:"id"`
+
+	// Reason An optional reason for deleting the collection. This is stored and returned as `deprecatedReason`.
+	Reason nullable.Nullable[string] `json:"reason,omitempty"`
 }
 
 // CollectionsGroupMembershipsJSONBody defines parameters for CollectionsGroupMemberships.
@@ -1343,6 +1463,9 @@ type CollectionsUpdateJSONBody struct {
 	// Data The collection description as a rich-text ProseMirror JSON document. Only one of `description` or `data` may be provided.
 	Data nullable.Nullable[map[string]interface{}] `json:"data,omitempty"`
 
+	// DeprecatedReason The reason the collection was archived. Can only be updated on an archived collection.
+	DeprecatedReason nullable.Nullable[string] `json:"deprecatedReason,omitempty"`
+
 	// Description A brief description of the collection, markdown supported. Only one of `description` or `data` may be provided.
 	//
 	// Example: HR documentation is confidential and should be handled with care.
@@ -1353,7 +1476,10 @@ type CollectionsUpdateJSONBody struct {
 	Id   openapi_types.UUID        `json:"id"`
 
 	// Name Example: Human Resources
-	Name       *string                       `json:"name,omitempty"`
+	Name *string `json:"name,omitempty"`
+
+	// OwnerIds Identifiers of up to 5 users who own the collection. Owners are responsible for the collection and can manage its access, and also own every document in the collection. Replaces the existing set of owners.
+	OwnerIds   *[]openapi_types.UUID         `json:"ownerIds,omitempty"`
 	Permission nullable.Nullable[Permission] `json:"permission,omitempty"`
 
 	// Sharing Whether public sharing of documents is allowed
@@ -1376,8 +1502,16 @@ type GroupsAddUserJSONBody struct {
 
 // GroupsCreateJSONBody defines parameters for GroupsCreate.
 type GroupsCreateJSONBody struct {
+	// Color The color of the group icon in hex format.
+	Color nullable.Nullable[string] `json:"color,omitempty"`
+
+	// Description A short description of the group.
+	Description     *string `json:"description,omitempty"`
 	DisableMentions *bool   `json:"disableMentions,omitempty"`
 	ExternalId      *string `json:"externalId,omitempty"`
+
+	// Icon An icon or emoji to use as the group icon.
+	Icon nullable.Nullable[string] `json:"icon,omitempty"`
 
 	// Name Example: Designers
 	Name string `json:"name"`
@@ -1455,10 +1589,15 @@ type GroupsRemoveUserJSONBody struct {
 
 // GroupsUpdateJSONBody defines parameters for GroupsUpdate.
 type GroupsUpdateJSONBody struct {
-	Description     *string            `json:"description,omitempty"`
-	DisableMentions *bool              `json:"disableMentions,omitempty"`
-	ExternalId      *string            `json:"externalId,omitempty"`
-	Id              openapi_types.UUID `json:"id"`
+	// Color The color of the group icon in hex format.
+	Color           nullable.Nullable[string] `json:"color,omitempty"`
+	Description     *string                   `json:"description,omitempty"`
+	DisableMentions *bool                     `json:"disableMentions,omitempty"`
+	ExternalId      *string                   `json:"externalId,omitempty"`
+
+	// Icon An icon or emoji to use as the group icon.
+	Icon nullable.Nullable[string] `json:"icon,omitempty"`
+	Id   openapi_types.UUID        `json:"id"`
 
 	// Name Example: Designers
 	Name *string `json:"name,omitempty"`

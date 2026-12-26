@@ -33,12 +33,12 @@ func (r *userResource) Metadata(_ context.Context, req resource.MetadataRequest,
 
 func (r *userResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "Manages an Outline workspace account by UUID. Creates a pending invitation without email by default, suitable for OIDC. Requires an active admin-owned API key and refuses to manage its owner. Destroy suspends by default; it does not erase the account. Tested with Outline 1.10.1.",
+		MarkdownDescription: "Manages an Outline workspace account by UUID. Creates a pending invitation without email by default, suitable for OIDC. Requires an active admin-owned API key and refuses to manage its owner. Destroy suspends by default; it does not erase the account. Tested with self-hosted Outline 1.14.1.",
 		Attributes: map[string]schema.Attribute{
 			"id":        schema.StringAttribute{Computed: true, MarkdownDescription: "Stable user UUID. Import this ID to manage an existing account.", PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
 			"email":     schema.StringAttribute{Required: true, MarkdownDescription: "Account email. Invitations use lowercase email. Equivalent configured casing is preserved in state. Email changes require replacement, not administrative renaming. With default destruction, the old account remains suspended; returning to its email requires import.", Validators: userEmailValidators(), PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()}},
 			"name":      schema.StringAttribute{Optional: true, Computed: true, MarkdownDescription: "Optional managed display name, 1 to 255 Unicode code points, without URLs. On creation, omission uses Pending user. After creation, omission stops name management. IdP sign-in can change the name; a configured name is restored on apply.", Validators: []validator.String{outlineUserName{}}},
-			"role":      schema.StringAttribute{Optional: true, Computed: true, Default: stringdefault.StaticString("member"), MarkdownDescription: "Workspace role: admin, member, viewer, or guest. Defaults to member. Server edition, licensing, key scopes, and policies can reject role changes. Guest invitations are reconciled with a follow-up role update.", Validators: []validator.String{stringvalidator.OneOf("admin", "member", "viewer", "guest")}},
+			"role":      schema.StringAttribute{Optional: true, Computed: true, Default: stringdefault.StaticString("member"), MarkdownDescription: "Workspace role: admin, member, viewer, or guest. Defaults to member. Guests require the `guests` entitlement and an email outside the workspace domains. Community does not include this entitlement. Outline invites guests directly. Changing an existing account to guest would remove all group memberships, so remove them first in a separate apply. Avoid concurrent membership changes.", Validators: []validator.String{stringvalidator.OneOf("admin", "member", "viewer", "guest")}},
 			"suspended": schema.BoolAttribute{Required: true, MarkdownDescription: "Explicit desired final suspension state. Set false to activate, true to suspend. Changing a currently suspended account's role while keeping true requires allow_temporary_activation_for_role_change. Activation is not a sign-in or proof of an active IdP account."},
 			"allow_temporary_activation_for_role_change": schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(false), MarkdownDescription: "Explicitly allow temporary activation to change a currently suspended account's role when suspended is true. Defaults to false, which refuses before any write. Opting in can restore access through existing sessions; best-effort resuspension cannot undo access or guarantee recovery after failure. Not required for intended reactivation with suspended false or an unchanged role. Changing this option alone does not modify the account."},
 			"suppress_email":     schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(true), MarkdownDescription: "Suppress the invitation email. Defaults to true for OIDC provisioning without SMTP. Used only when creating the account; changing it does not send or resend an invitation."},
@@ -67,14 +67,18 @@ func (r *userResource) Create(ctx context.Context, req resource.CreateRequest, r
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	actor, err := r.api.requireUserAdmin(ctx)
+	auth, err := r.api.requireUserAdmin(ctx)
 	if err == nil {
-		err = protectUserOwner(actor, uuid.Nil, plan.Email.ValueString())
+		err = protectUserOwner(auth.User, uuid.Nil, plan.Email.ValueString())
+	}
+	if err == nil {
+		err = r.api.checkGuestRole(ctx, auth.Team, plan, nil)
 	}
 	if err != nil {
 		resp.Diagnostics.AddError("Unable to create user", err.Error())
 		return
 	}
+	actor := auth.User
 	// Preflight the complete list, including suspended users. The invitation
 	// response is still checked because another client can race this request.
 	existingIDs := make(map[uuid.UUID]bool)
@@ -191,7 +195,13 @@ func (r *userResource) Create(ctx context.Context, req resource.CreateRequest, r
 	if err == nil {
 		err = validateUser(user, uuid.MustParse(initial.ID.ValueString()), email)
 	}
-	if err != nil && plan.Suspended.ValueBool() {
+	needsSuspension := plan.Suspended.ValueBool()
+	if err == nil {
+		invited = user
+		needsSuspension = needsSuspension && !*user.IsSuspended
+		err = r.api.checkGuestRole(ctx, auth.Team, plan, user)
+	}
+	if err != nil && needsSuspension {
 		user, err = r.api.recoverUserSuspension(ctx, invited, err)
 	}
 	if err == nil {
@@ -235,23 +245,23 @@ func (r *userResource) Read(ctx context.Context, req resource.ReadRequest, resp 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
-func (r *userResource) managedUser(ctx context.Context, model userModel) (*client.User, error) {
+func (r *userResource) managedUser(ctx context.Context, model userModel) (*client.User, *client.Team, error) {
 	id, err := parseUserID(model.ID.ValueString())
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	actor, err := r.api.requireUserAdmin(ctx)
+	auth, err := r.api.requireUserAdmin(ctx)
 	if err == nil {
-		err = protectUserOwner(actor, id, model.Email.ValueString())
+		err = protectUserOwner(auth.User, id, model.Email.ValueString())
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	user, err := r.api.readUser(ctx, id)
 	if err == nil {
 		err = validateUser(user, id, model.Email.ValueString())
 	}
-	return user, err
+	return user, auth.Team, err
 }
 
 func (r *userResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
@@ -261,7 +271,10 @@ func (r *userResource) Update(ctx context.Context, req resource.UpdateRequest, r
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	user, err := r.managedUser(ctx, plan)
+	user, team, err := r.managedUser(ctx, plan)
+	if err == nil {
+		err = r.api.checkGuestRole(ctx, team, plan, user)
+	}
 	if err == nil {
 		user, err = r.api.updateUser(ctx, user, plan, !config.Name.IsNull() && !config.Name.IsUnknown())
 	}
@@ -281,7 +294,7 @@ func (r *userResource) Delete(ctx context.Context, req resource.DeleteRequest, r
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	user, err := r.managedUser(ctx, state)
+	user, _, err := r.managedUser(ctx, state)
 	if errors.Is(err, errNotFound) {
 		return
 	}

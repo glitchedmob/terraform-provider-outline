@@ -8,13 +8,13 @@ description: |-
 
 The provider manages Outline workspace accounts through the admin API. Your identity provider authenticates users, and Outline handles OIDC sign-in. Terraform does not perform an OIDC handshake, exchange tokens, set passwords, use magic-link authentication, or create API keys.
 
-This guide targets [Outline v1.10.1, server commit `4a5a616a21be800257dc11cef4263d0dd0412156`](https://github.com/outline/outline/tree/4a5a616a21be800257dc11cef4263d0dd0412156). Compatibility with other releases is not claimed.
+This guide targets [Outline v1.14.1, server commit `6172afe9824a23a953f1622ab20aaaae26f31b7d`](https://github.com/outline/outline/tree/6172afe9824a23a953f1622ab20aaaae26f31b7d). Compatibility with other releases is not claimed.
 
 ## Before provisioning
 
-Configure OIDC on your Outline deployment separately, following the [Outline hosting documentation](https://docs.getoutline.com/s/hosting). Your trusted IdP must supply the matching account `email` and the boolean claim `email_verified: true` through UserInfo or the supported ID-token fallback. Matching email alone does not link a pending invitation. A missing or false verification claim causes Outline 1.10.1 to refuse that first sign-in.
+Configure OIDC on your Outline deployment separately, following the [Outline hosting documentation](https://docs.getoutline.com/s/hosting). Your trusted IdP must supply the matching account `email` and the boolean claim `email_verified: true` through UserInfo or the supported ID-token fallback. Matching email alone does not link a pending invitation. A missing or false verification claim causes Outline 1.14.1 to refuse that first sign-in.
 
-The pinned [OIDC router](https://github.com/outline/outline/blob/4a5a616a21be800257dc11cef4263d0dd0412156/plugins/oidc/server/auth/oidcRouter.ts) reads UserInfo first and falls back to the ID token when the claim is absent. A false UserInfo claim takes precedence over a true ID-token claim. The router also accepts the string `"true"`, but configure the [standard OIDC boolean](https://openid.net/specs/openid-connect-core-1_0.html#StandardClaims) `true`. The [user provisioner](https://github.com/outline/outline/blob/4a5a616a21be800257dc11cef4263d0dd0412156/server/commands/userProvisioner.ts) requires that verified result before matching an existing account by email.
+The pinned [OIDC router](https://github.com/outline/outline/blob/6172afe9824a23a953f1622ab20aaaae26f31b7d/plugins/oidc/server/auth/oidcRouter.ts) reads UserInfo first and falls back to the ID token when the claim is absent. A false UserInfo claim takes precedence over a true ID-token claim. The router also accepts the string `"true"`, but configure the [standard OIDC boolean](https://openid.net/specs/openid-connect-core-1_0.html#StandardClaims) `true`. The [user provisioner](https://github.com/outline/outline/blob/6172afe9824a23a953f1622ab20aaaae26f31b7d/server/commands/userProvisioner.ts) requires that verified result before matching an existing account by email.
 
 Only supply `email_verified: true` when the IdP has actually verified ownership of that email. Do not bypass Outline's check, inject a verification claim locally, or mark unverified addresses as verified. Provisioning an email does not prove that its owner can authenticate through your IdP.
 
@@ -54,11 +54,11 @@ Omit `name` if the IdP should control the display name. It is optional and compu
 
 ## Roles and suspended accounts
 
-`role` defaults to `member`; supported values are `admin`, `member`, `viewer`, and `guest`. Tests exercise all four API roles against Outline 1.10.1. Editions, licenses, API-key scopes, and server policies may restrict available roles or reject a change. The provider reports those errors rather than treating a successful invitation as proof that the requested role took effect.
+`role` defaults to `member`; supported values are `admin`, `member`, `viewer`, and `guest`.
 
-Outline 1.10.1 coerces a guest invitation to member. The provider reads the stored account and performs a follow-up role update when needed.
+Outline Community does not include the `guests` entitlement. On an entitled workspace, use an email outside the workspace domains. Outline invites guests directly. Guests cannot join groups. Changing a user to `guest` would remove all their group memberships, so the provider refuses the change while any remain. Remove memberships in a separate apply and avoid concurrent changes.
 
-Outline 1.10.1 cannot change a suspended account's role while keeping it continuously suspended. With `suspended = true`, the provider refuses that change before any modifying request unless `allow_temporary_activation_for_role_change = true`. Keep the current role for offboarding, including after import. An unchanged role or name-only update does not activate the account. An explicit `suspended = false` intentionally reactivates it and does not require this option.
+Outline 1.14.1 cannot change a suspended account's role while keeping it continuously suspended. With `suspended = true`, the provider refuses that change before any modifying request unless `allow_temporary_activation_for_role_change = true`. Keep the current role for offboarding, including after import. An unchanged role or name-only update does not activate the account. An explicit `suspended = false` intentionally reactivates it and does not require this option.
 
 Opting in activates the account, changes its role and configured name, then suspends it again. Existing sessions can regain access during that interval, including the old privileges before demotion. The endpoints use separate transactions. Best-effort suspension after a write failure cannot undo access, and process death or failed cleanup can leave the account active. Inspect the account after any error.
 
@@ -68,9 +68,9 @@ Role defaults still apply to imported accounts. Configure `role` to match a non-
 
 An account's workspace role, group memberships, collection defaults, and explicit collection grants are separate. Use `outline_group_member` for a manual group membership, `outline_collection_group` for a group grant, and `outline_collection_user` for a direct user grant. The [integrated IAM example](https://github.com/glitchedmob/terraform-provider-outline/tree/main/examples/iam) connects all six resources and all three lookups.
 
-Direct grants can target pending, suspended, guest, or viewer accounts. They do not activate a suspended account or prove that the target can sign in. Stored grant permission is not a summary of effective access; role-dependent server policies still apply. The direct user-grant resource refuses the current API-key owner's pair during every operation, including read and import.
+Direct grants can target pending, suspended, guest, or viewer accounts. They do not activate a suspended account or prove that the target can sign in. Stored grant permission is not a summary of effective access; role-dependent server policies still apply. The direct user-grant resource refuses the current API-key owner's pair during every operation, including read and import. Outline can notify recipients when you grant access. `outline_user.suppress_email` applies only to the invitation, not to collection grants.
 
-Outline creates an unavoidable direct admin grant for a collection's creator. A new grant resource never silently adopts it. Manage that pair only intentionally, using a different active admin's key and importing the existing `collection_id/user_id`. The provider does not manage documents, document grants, or API keys.
+Outline creates an unavoidable direct admin grant for a collection's creator. A new grant resource never silently adopts it. If the creator is not a collection owner, you can import the existing `collection_id/user_id` with a different active admin's key. The provider does not manage documents, document grants, or API keys.
 
 ## Email changes and import
 
@@ -109,13 +109,13 @@ With the default `delete_permanently = false`, destroy suspends the user, retain
 
 To opt in to `users.delete`, set `delete_permanently = true` and apply that policy while the resource is still in configuration. Then review the destroy plan. Removing the resource block first uses the last deletion policy stored in state.
 
-Deletion is irreversible through this provider. Outline 1.10.1 anonymizes and soft-deletes the user. It does not guarantee a full purge of database rows or retained content and does not delete the user's documents. Use a separate retention process if you need content erasure.
+Deletion is irreversible through this provider. Outline 1.14.1 anonymizes and soft-deletes the user. It does not guarantee a full purge of database rows or retained content and does not delete the user's documents. Use a separate retention process if you need content erasure.
 
 Refresh does not treat authorization errors as proof of deletion. The release returns `403 authorization_error` for a nonexistent `users.info` target. The provider independently verifies an active admin and checks every page of `users.list` with the legacy `filter = all`, including suspended accounts. Only absence from that complete list permits removal from state. A bare 403, a listed UUID, or a failed check remains an error. An unexpected `users.info` 404 also requires the complete list check, since a missing route or proxy response does not prove the account was deleted.
 
 ## What the tests verify
 
-Container acceptance tests use a disposable Outline 1.10.1 deployment. `TestAccOIDCFirstLogin` adds an isolated fake IdP and invites each target through Terraform's `outline_user` resource before calling the released `/auth/oidc` and `/auth/oidc.callback` routes. Verified UserInfo and ID-token fallback cases exchange a code, fetch UserInfo, and obtain an Outline session. The session's `auth.info` identifies the same invited UUID and can read a pre-granted private collection. Workspace role, stored group membership, and direct and group grants stay unchanged.
+Container acceptance tests use a disposable Outline 1.14.1 deployment. `TestAccOIDCFirstLogin` adds an isolated fake IdP and invites each target through Terraform's `outline_user` resource before calling the released `/auth/oidc` and `/auth/oidc.callback` routes. Verified UserInfo and ID-token fallback cases exchange a code, fetch UserInfo, and obtain an Outline session. The session's `auth.info` identifies the same invited UUID and can read a pre-granted private collection. Workspace role, stored group membership, and direct and group grants stay unchanged.
 
 Missing and false verification claims refuse linking with an `invalid-authentication` redirect notice, no session, no additional account, no authentication association, and no first-sign-in timestamp. A false UserInfo claim also refuses linking when the ID token says true. The fixture needs no SMTP, password, or real IdP credentials. ORM setup creates only the disposable workspace, operator, key, and workspace authentication configuration; it never links or signs in a target user.
 

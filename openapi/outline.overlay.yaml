@@ -1,6 +1,6 @@
 overlay: 1.0.0
 info:
-  title: Outline v1.10.1 IAM client corrections
+  title: Outline v1.14.1 IAM client corrections
   version: 1.0.0
 actions:
   - target: $.components.schemas.Permission.enum
@@ -90,21 +90,17 @@ actions:
     description: userInviter returns existing invitations separately and does not return their users.
     update:
       unsent: {type: array, items: {$ref: '#/components/schemas/Invite'}}
-  - target: $.paths['/groups.create'].post.requestBody.content['application/json'].schema.properties.description
-    description: v1.10.1 validates description but the create handler drops it. Set it in a later groups.update call.
-    remove: true
   - target: $.paths['/groups.create','/groups.update'].post.requestBody.content['application/json'].schema.properties
     update:
+      description: {type: string, nullable: false, maxLength: 2000}
       externalId: {type: string}
       disableMentions: {type: boolean}
   - target: $.paths['/groups.update'].post.requestBody.content['application/json'].schema.required
     remove: true
   - target: $.paths['/groups.update'].post.requestBody.content['application/json'].schema
-    description: Only id is required. Description is writable on update but cannot be null.
+    description: Only id is required.
     update:
       required: [id]
-      properties:
-        description: {type: string, maxLength: 2000}
   - target: $.paths['/groups.list'].post.requestBody.content['application/json'].schema.allOf[2].properties['externalId','query'].format
     description: Search and external IDs are arbitrary strings, not UUIDs.
     remove: true
@@ -131,7 +127,7 @@ actions:
   - target: $.paths['/collections.add_group','/collections.group_memberships'].post.responses['200'].content['application/json'].schema.properties.data.properties.collectionGroupMemberships
     remove: true
   - target: $.paths['/collections.add_group','/collections.group_memberships'].post.responses['200'].content['application/json'].schema.properties.data.properties
-    description: v1.10.1 returns groupMemberships, not collectionGroupMemberships.
+    description: v1.14.1 returns groupMemberships, not collectionGroupMemberships.
     update:
       groupMemberships: {type: array, items: {$ref: '#/components/schemas/GroupMembership'}}
   - target: $.paths['/collections.list'].post.requestBody.content['application/json'].schema.allOf[1]
@@ -140,15 +136,10 @@ actions:
   - target: $.paths['/collections.list'].post.requestBody.content['application/json'].schema.allOf[1].properties
     update:
       includeListOnly: {type: boolean, description: 'Admin-only visibility of collections without membership.'}
-  - target: $.paths['/collections.update'].post.requestBody.content['application/json'].schema.properties.deprecatedReason
-    description: This field is not accepted by v1.10.1.
-    remove: true
-  - target: $.paths['/collections.delete'].post.requestBody.content['application/json'].schema.properties.reason
-    description: Delete reasons were added after v1.10.1.
-    remove: true
-  - target: $.components.schemas.Collection.properties.deprecatedReason
-    description: presentCollection in v1.10.1 does not emit this field.
-    remove: true
+  - target: $.paths['/collections.add_group','/collections.add_user'].post.requestBody.content['application/json'].schema.properties
+    description: Both grant endpoints default to notifying the recipient.
+    update:
+      notify: {type: boolean, default: true}
   - target: $.paths['/collections.create','/collections.update'].post.requestBody.content['application/json'].schema.properties.permission
     remove: true
   - target: $.paths['/collections.create','/collections.update'].post.requestBody.content['application/json'].schema.properties

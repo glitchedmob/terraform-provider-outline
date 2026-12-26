@@ -2,14 +2,14 @@
 page_title: "Bulk applies"
 subcategory: ""
 description: |-
-  Plan batches and bounded quota waits for Outline 1.10.1.
+  Plan batches and bounded quota waits for Outline 1.14.1.
 ---
 
 # Bulk applies
 
 Outline's production quotas are lower than the provider's five-attempts-per-second pacing. A large apply can stop partway through even when every resource configuration is valid. Plan around the quota window, not just Terraform parallelism.
 
-## Outline 1.10.1 quotas
+## Outline 1.14.1 quotas
 
 These are the released route quotas with `RATE_LIMITER_ENABLED=true` and `RATE_LIMITER_MULTIPLIER=1`:
 
@@ -39,7 +39,7 @@ provider "outline" {
 
 Quota waits happen outside `timeout_seconds`. Increasing the network timeout does not let an hourly quota fit a 120-second wait budget. Conversely, a valid minute-quota wait can exceed the 30-second network timeout without failing. Terraform cancellation or a context deadline stops attempts and waits sooner. Cancellation does not roll back requests that Outline already completed.
 
-Only `groups.create`, `users.invite`, `collections.add_user`, and `users.delete` can retry, and only after a verified Outline 1.10.1 pre-mutation 429. The provider requires the released JSON error envelope, positive `Retry-After`, and consistent depleted-bucket headers. It never replays an unknown or proxy 429, transport error, timeout, malformed response, or 5xx. Those failures may leave a completed remote write whose response was lost.
+Only `groups.create`, `users.invite`, `collections.add_user`, and `users.delete` can retry, and only after a verified Outline 1.14.1 pre-mutation 429. The provider requires the released JSON error envelope, positive `Retry-After`, and consistent depleted-bucket headers. It never replays an unknown or proxy 429, transport error, timeout, malformed response, or 5xx. Those failures may leave a completed remote write whose response was lost.
 
 ## Batch and resume
 

@@ -204,6 +204,7 @@ type acceptanceCollectionUserMetadata struct {
 type acceptanceCollectionUserSnapshot struct {
 	Name, Description, Permission string
 	Sharing                       bool
+	OwnerIDs                      []uuid.UUID
 	UserGrants                    map[string]acceptanceCollectionUserRecord
 	Users                         map[string]acceptanceCollectionUserMetadata
 	GroupGrants                   map[string]acceptanceCollectionGroupRecord
@@ -225,7 +226,7 @@ func (a *acceptanceAPI) acceptanceCollectionUserSnapshot(collection string, mana
 		return nil, err
 	}
 	c := r.JSON200.Data
-	if c.Id == nil || c.Id.String() != collection || c.Name == nil || c.Sharing == nil ||
+	if c.Id == nil || c.Id.String() != collection || c.Name == nil || c.Sharing == nil || c.OwnerIds == nil ||
 		!c.Description.IsSpecified() || !c.Permission.IsSpecified() || !c.ArchivedAt.IsSpecified() || !c.DeletedAt.IsNull() {
 		return nil, fmt.Errorf("collection user snapshot returned incomplete metadata")
 	}
@@ -237,7 +238,7 @@ func (a *acceptanceAPI) acceptanceCollectionUserSnapshot(collection string, mana
 	if err != nil {
 		return nil, err
 	}
-	snapshot := &acceptanceCollectionUserSnapshot{Name: *c.Name, Description: c.Description.GetOrEmpty(), Permission: "null", Sharing: *c.Sharing, UserGrants: users, GroupGrants: groups, Users: map[string]acceptanceCollectionUserMetadata{}, Groups: map[string]*client.Group{}, GroupMembers: map[string]map[string]acceptanceGroupMemberRecord{}}
+	snapshot := &acceptanceCollectionUserSnapshot{Name: *c.Name, Description: c.Description.GetOrEmpty(), Permission: "null", Sharing: *c.Sharing, OwnerIDs: *c.OwnerIds, UserGrants: users, GroupGrants: groups, Users: map[string]acceptanceCollectionUserMetadata{}, Groups: map[string]*client.Group{}, GroupMembers: map[string]map[string]acceptanceGroupMemberRecord{}}
 	if !c.Permission.IsNull() {
 		snapshot.Permission = string(c.Permission.GetOrEmpty())
 	}
@@ -312,6 +313,7 @@ func TestAccCollectionUser(t *testing.T) {
 	t.Run("last stored collection admin", func(t *testing.T) { testAccCollectionUserLastManager(t, api) })
 	t.Run("archived retains state", func(t *testing.T) { testAccCollectionUserArchived(t, api) })
 	t.Run("owner and creator protection", func(t *testing.T) { testAccCollectionUserOwner(t, api) })
+	t.Run("collection owner protection", func(t *testing.T) { testAccCollectionUserCollectionOwner(t, api) })
 	t.Run("integrated IAM", func(t *testing.T) { testAccIAM(t, api) })
 	// Foreign workspace creation is last because the key fixture requires one team.
 	t.Run("forbidden retains state", func(t *testing.T) { testAccCollectionUserForbidden(t, api) })

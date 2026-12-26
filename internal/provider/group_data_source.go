@@ -24,7 +24,7 @@ func (d *groupDataSource) Metadata(_ context.Context, req datasource.MetadataReq
 
 func (d *groupDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "Looks up an Outline group by explicit ID or exact, case-sensitive name. Name lookup reads every page and rejects ambiguous names. Requires an admin-owned API key. Tested with Outline 1.10.1.",
+		MarkdownDescription: "Looks up an Outline group by explicit ID or exact, case-sensitive name. Name lookup reads every page and rejects ambiguous names. Requires an admin-owned API key. Tested with Outline 1.14.1.",
 		Attributes: map[string]schema.Attribute{
 			"id":               schema.StringAttribute{Optional: true, Computed: true, MarkdownDescription: "Canonical lowercase, nonzero group UUID. Configure exactly one of `id` or `name`.", Validators: append(groupIDValidators(), stringvalidator.ExactlyOneOf(path.MatchRoot("name")))},
 			"name":             schema.StringAttribute{Optional: true, Computed: true, MarkdownDescription: "Exact, case-sensitive group name, 1 to 255 UTF-16 code units, with at least one non-whitespace character. Configure exactly one of `id` or `name`. A non-unique name is an error; use an ID instead.", Validators: groupNameValidators()},

@@ -10,6 +10,16 @@ variable "us_base_url" {
   default     = "https://outline-us.example.com/api"
 }
 
+variable "eu_team_id" {
+  description = "Trusted Outline workspace UUID for the EU instance."
+  type        = string
+}
+
+variable "us_team_id" {
+  description = "Trusted Outline workspace UUID for the US instance."
+  type        = string
+}
+
 variable "eu_api_key" {
   description = "Unrestricted key owned by an active EU workspace admin, not Alice."
   type        = string

@@ -10,11 +10,11 @@ const { TeamPreference } = require("./build/shared/types");
 async function fixture() {
   const [action, id] = process.argv.slice(2);
   const archive = ["archive", "restore"].includes(action);
-  if (version !== "1.10.1" ||
+  if (version !== "1.14.1" ||
       !["archive", "restore", "export-on", "export-off", "export-reset"].includes(action) ||
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id || "") ||
       id === "00000000-0000-0000-0000-000000000000") {
-    throw new Error("Collection user fixture requires Outline 1.10.1, a known action, and a canonical nonzero UUID");
+    throw new Error("Collection user fixture requires Outline 1.14.1, a known action, and a canonical nonzero UUID");
   }
   await sequelize.authenticate();
   if ((await Team.count({ paranoid: false })) !== 1) {

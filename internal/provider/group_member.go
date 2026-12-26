@@ -160,7 +160,7 @@ func (a *apiClient) refreshGroupMember(ctx context.Context, group, user uuid.UUI
 	return a.observeGroupMemberWithRefresh(ctx, group, user, true)
 }
 
-func (a *apiClient) observeGroupMemberWithRefresh(ctx context.Context, group, user uuid.UUID, refresh bool) (*client.GroupUser, error) {
+func (a *apiClient) groupMemberTarget(ctx context.Context, group, user uuid.UUID) (*client.User, error) {
 	if _, err := a.requireIAMAdmin(ctx, "outline_group_member"); err != nil {
 		return nil, err
 	}
@@ -171,7 +171,11 @@ func (a *apiClient) observeGroupMemberWithRefresh(ctx context.Context, group, us
 	if err != nil {
 		return nil, err
 	}
-	target, err := a.readUser(ctx, user)
+	return a.readUser(ctx, user)
+}
+
+func (a *apiClient) observeGroupMemberWithRefresh(ctx context.Context, group, user uuid.UUID, refresh bool) (*client.GroupUser, error) {
+	target, err := a.groupMemberTarget(ctx, group, user)
 	if err != nil {
 		return nil, err
 	}

@@ -72,7 +72,7 @@ func runGrantRefreshFixture(t *testing.T, api *acceptanceAPI, action, collection
 			}
 		}
 	}
-	if !found || result.Version != "1.10.1" || result.Action != action || result.CollectionID != collection || result.GroupID != group {
+	if !found || result.Version != "1.14.1" || result.Action != action || result.CollectionID != collection || result.GroupID != group {
 		t.Fatalf("grant refresh fixture did not confirm its release and parents: %s", data)
 	}
 	return result
@@ -294,7 +294,7 @@ func TestAccGrantRefreshQueries(t *testing.T) {
 			t.Fatalf("fixture omitted a valid %s principal: %+v", name, principal)
 		}
 	}
-	// QueryHelper.likeContains at pinned commit 4a5a616 escapes %, _, and \\.
+	// QueryHelper.likeContains in Outline 1.14.1 escapes %, _, and \\.
 	// Near-matching decoys make accidental SQL wildcard interpretation fail.
 	for _, kind := range []string{"collection_user", "collection_group", "group_member"} {
 		for _, literal := range []string{"percent", "underscore", "backslash"} {
